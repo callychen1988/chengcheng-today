@@ -1,12 +1,13 @@
 /* 澄澄的今天 · Service Worker
  *
  * 策略说明：
- * - 页面导航走 network-first，保证每次部署新版本后，打开就是新版；
- *   只有断网时才回退到缓存，所以离线也能用。
+ * - 页面导航走 network-first，并用 cache:'no-cache' 强制向服务器确认，
+ *   避免 GitHub Pages 的 10 分钟强缓存（Cache-Control: max-age=600）导致
+ *   「已经发布了，网页却还是旧的」；只有断网时才回退到缓存，所以离线也能用。
  * - 静态资源走 stale-while-revalidate，先秒开缓存、后台静默更新。
  * - 升级时只需要把 CACHE 版本号 +1，旧缓存会在 activate 阶段清掉。
  */
-const CACHE = 'chengcheng-v59';
+const CACHE = 'chengcheng-v60';
 
 const CORE_FILES = [
   './',
@@ -45,10 +46,10 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // 跨域请求交给浏览器自己处理
 
-  // 页面导航：先网络，断网再回退缓存
+  // 页面导航：先网络（强制校验），断网再回退缓存
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then(response => {
           if (response && response.ok) {
             const copy = response.clone();
