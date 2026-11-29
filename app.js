@@ -719,6 +719,104 @@ function redeemPrize(id) {
     toast(`换好了：${p.name}（−${p.cost} 分）`);
   }, `输入密码后兑换「${p.name}」`);
 }
+/* ==== 盲盒开箱：先给一个礼物盒，点一下再揭晓 ==== */
+function ensureBlindReveal() {
+  let host = document.getElementById('blindReveal');
+  if (host) return host;
+  host = document.createElement('div');
+  host.id = 'blindReveal';
+  host.className = 'blind-reveal hidden';
+  host.innerHTML = `
+    <div class="blind-backdrop" data-bb-close></div>
+    <div class="blind-stage" role="dialog" aria-modal="true" aria-labelledby="blindPrizeName">
+      <div class="blind-confetti" aria-hidden="true"></div>
+      <button class="blind-x hidden" type="button" data-bb-close aria-label="关闭">×</button>
+      <button class="blind-gift" id="blindGift" type="button" aria-label="打开盲盒">
+        <span class="blind-gift-emoji" aria-hidden="true">🎁</span>
+        <span class="blind-gift-hint">点一下，打开看看</span>
+      </button>
+      <div class="blind-prize hidden" id="blindPrize" role="status">
+        <div class="blind-prize-icon" id="blindPrizeIcon" aria-hidden="true">🎁</div>
+        <h3 id="blindPrizeName">一份小惊喜</h3>
+        <p class="blind-prize-note" id="blindPrizeNote"></p>
+        <p class="blind-prize-bal" id="blindPrizeBal"></p>
+        <button class="primary-btn blind-ok" type="button" data-bb-close>收下啦</button>
+      </div>
+      <p class="blind-cost" id="blindCost">已花掉 2 分</p>
+    </div>`;
+  document.body.appendChild(host);
+  host.querySelectorAll('[data-bb-close]').forEach(el => el.addEventListener('click', () => {
+    // 还没开箱时点背景不算关，先晃一下礼物盒提醒孩子点这里
+    if (host.dataset.phase !== 'open' && el.classList.contains('blind-backdrop')) {
+      const gift = host.querySelector('#blindGift');
+      if (gift && !gift.classList.contains('gone')) { gift.classList.remove('nudge'); void gift.offsetWidth; gift.classList.add('nudge'); }
+      return;
+    }
+    closeBlindReveal();
+  }));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !host.classList.contains('hidden')) closeBlindReveal();
+  });
+  return host;
+}
+function closeBlindReveal() {
+  const host = document.getElementById('blindReveal');
+  if (!host) return;
+  host.classList.add('hidden');
+  document.body.classList.remove('blind-lock');
+}
+function burstConfetti(host) {
+  const box = host.querySelector('.blind-confetti');
+  if (!box) return;
+  const colors = ['#557565', '#d89065', '#e6c15a', '#a8c0a8', '#e59f86'];
+  box.innerHTML = Array.from({ length: 16 }, (_, i) => {
+    const a = (Math.PI * 2 * i) / 16 + Math.random() * 0.4;
+    const r = 74 + Math.random() * 108;
+    return `<i style="--tx:${Math.round(Math.cos(a) * r)}px;--ty:${Math.round(Math.sin(a) * r * 0.8)}px;--d:${Math.round(i * 15)}ms;--c:${colors[i % colors.length]}"></i>`;
+  }).join('');
+}
+function openBlindReveal(prize) {
+  const host = ensureBlindReveal();
+  const gift = host.querySelector('#blindGift');
+  const panel = host.querySelector('#blindPrize');
+  const closeX = host.querySelector('.blind-x');
+  const cost = host.querySelector('#blindCost');
+
+  gift.className = 'blind-gift';
+  gift.dataset.opening = '0';
+  host.dataset.phase = 'closed';
+  panel.classList.add('hidden');
+  closeX.classList.add('hidden');
+  host.querySelector('#blindPrizeIcon').textContent = prize.icon || '🎁';
+  host.querySelector('#blindPrizeName').textContent = prize.name || '一份小惊喜';
+  host.querySelector('#blindPrizeNote').textContent = prize.note || '';
+  host.querySelector('#blindPrizeBal').textContent = `还剩 ${pointsBalance()} 分`;
+  if (cost) cost.textContent = '已花掉 2 分';
+  host.classList.remove('hidden');
+  document.body.classList.add('blind-lock');
+
+  const reveal = () => {
+    if (gift.dataset.opening === '1') return;
+    gift.dataset.opening = '1';
+    gift.classList.add('opening');
+    burstConfetti(host);
+    setTimeout(() => {
+      gift.classList.add('gone');
+      panel.classList.remove('hidden');
+      closeX.classList.remove('hidden');
+      host.dataset.phase = 'open';
+      if (cost) cost.classList.add('hidden');
+      const ok = host.querySelector('.blind-ok');
+      if (ok) ok.focus({ preventScroll: true });
+    }, 400);
+  };
+  gift.onclick = reveal;
+  gift.onkeydown = e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); reveal(); }
+  };
+  gift.focus({ preventScroll: true });
+}
+
 function drawBlindBox() {
   const cost = 2, bal = pointsBalance();
   if (bal < cost) { toast(`还差 ${cost - bal} 分，再攒攒`); return; }
@@ -729,7 +827,7 @@ function drawBlindBox() {
   for (const item of list) { needle -= Number(item.chance); if (needle <= 0) { picked = item; break; } }
   pointsStore().spent.push({ id: `blindbox|${Date.now()}`, prizeId: `blindbox:${picked.id}`, name: `盲盒：${picked.name}`, cost, date: todayKey(), at: Date.now(), blindBox: true });
   save(); renderPoints(); renderPointsBadge(); bumpPill();
-  toast(`盲盒打开了：${picked.icon || '🎁'} ${picked.name}`);
+  openBlindReveal(picked);
 }
 // 已经勾掉的今天任务也算进来，打开就有数
 function backfillTodayPoints() {
