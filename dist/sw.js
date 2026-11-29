@@ -7,16 +7,13 @@
  * - 静态资源走 stale-while-revalidate，先秒开缓存、后台静默更新。
  * - 升级时只需要把 CACHE 版本号 +1，旧缓存会在 activate 阶段清掉。
  */
-const CACHE = 'chengcheng-v64';
+const CACHE = 'chengcheng-v65';
 
 const CORE_FILES = [
   './',
   './index.html',
   './styles.css?v=51',
   './app.js?v=40',
-  './parent.html',
-  './parent.css',
-  './parent.js',
   './manifest.json',
   './icon.svg',
   './icon-180.png',
@@ -51,7 +48,7 @@ self.addEventListener('fetch', event => {
 
   // 页面导航：先网络（强制校验），断网再回退缓存
   if (request.mode === 'navigate') {
-    const pageKey = url.pathname.endsWith('/parent.html') ? './parent.html' : './index.html';
+    const pageKey = './index.html';
     event.respondWith(
       fetch(request, { cache: 'no-cache' })
         .then(response => {
