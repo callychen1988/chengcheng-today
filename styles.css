@@ -484,3 +484,6 @@ body.blind-lock{overflow:hidden}
   .blind-stage,.blind-prize{animation:none!important}
 }
 .blind-gift.nudge .blind-gift-emoji{animation:blindShake .38s ease-in-out}
+.blind-skip{display:block;margin:10px auto 0;padding:8px 14px;background:transparent;color:#a09a8c;font-size:12.5px;letter-spacing:.02em;border-radius:10px}
+.blind-skip:hover,.blind-skip:focus-visible{color:#8a8375;background:rgba(140,145,136,.1)}
+.blind-skip.hidden{display:none}

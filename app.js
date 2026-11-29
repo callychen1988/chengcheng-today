@@ -743,17 +743,11 @@ function ensureBlindReveal() {
         <button class="primary-btn blind-ok" type="button" data-bb-close>收下啦</button>
       </div>
       <p class="blind-cost" id="blindCost">已花掉 2 分</p>
+      <button class="blind-skip" type="button" data-bb-close>先不开</button>
     </div>`;
   document.body.appendChild(host);
-  host.querySelectorAll('[data-bb-close]').forEach(el => el.addEventListener('click', () => {
-    // 还没开箱时点背景不算关，先晃一下礼物盒提醒孩子点这里
-    if (host.dataset.phase !== 'open' && el.classList.contains('blind-backdrop')) {
-      const gift = host.querySelector('#blindGift');
-      if (gift && !gift.classList.contains('gone')) { gift.classList.remove('nudge'); void gift.offsetWidth; gift.classList.add('nudge'); }
-      return;
-    }
-    closeBlindReveal();
-  }));
+  // 未开箱时也能直接关（不扣分），重开就是重新抽一次
+  host.querySelectorAll('[data-bb-close]').forEach(el => el.addEventListener('click', closeBlindReveal));
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !host.classList.contains('hidden')) closeBlindReveal();
   });
@@ -775,7 +769,8 @@ function burstConfetti(host) {
     return `<i style="--tx:${Math.round(Math.cos(a) * r)}px;--ty:${Math.round(Math.sin(a) * r * 0.8)}px;--d:${Math.round(i * 15)}ms;--c:${colors[i % colors.length]}"></i>`;
   }).join('');
 }
-function openBlindReveal(prize) {
+function openBlindReveal(prize, fee) {
+  const price = Number(fee) || 0;
   const host = ensureBlindReveal();
   const gift = host.querySelector('#blindGift');
   const panel = host.querySelector('#blindPrize');
@@ -787,25 +782,35 @@ function openBlindReveal(prize) {
   host.dataset.phase = 'closed';
   panel.classList.add('hidden');
   closeX.classList.add('hidden');
+  const skip = host.querySelector('.blind-skip');
+  if (skip) skip.classList.remove('hidden');
   host.querySelector('#blindPrizeIcon').textContent = prize.icon || '🎁';
   host.querySelector('#blindPrizeName').textContent = prize.name || '一份小惊喜';
   host.querySelector('#blindPrizeNote').textContent = prize.note || '';
   host.querySelector('#blindPrizeBal').textContent = `还剩 ${pointsBalance()} 分`;
-  if (cost) cost.textContent = '已花掉 2 分';
+  if (cost) cost.textContent = price ? `打开后扣 ${price} 分` : '';
   host.classList.remove('hidden');
   document.body.classList.add('blind-lock');
 
   const reveal = () => {
     if (gift.dataset.opening === '1') return;
+    // 扣分挪到这一刻：真点了礼物盒才花分，关掉弹窗不吃亏
+    if (price && pointsBalance() < price) { toast(`还差 ${price - pointsBalance()} 分，再攒攒`); closeBlindReveal(); return; }
     gift.dataset.opening = '1';
+    if (price) {
+      pointsStore().spent.push({ id: `blindbox|${Date.now()}`, prizeId: `blindbox:${prize.id}`, name: `盲盒：${prize.name}`, cost: price, date: todayKey(), at: Date.now(), blindBox: true });
+      save(); renderPoints(); renderPointsBadge(); bumpPill();
+    }
     gift.classList.add('opening');
     burstConfetti(host);
     setTimeout(() => {
       gift.classList.add('gone');
       panel.classList.remove('hidden');
       closeX.classList.remove('hidden');
+      if (skip) skip.classList.add('hidden');
       host.dataset.phase = 'open';
       if (cost) cost.classList.add('hidden');
+      host.querySelector('#blindPrizeBal').textContent = `还剩 ${pointsBalance()} 分`;
       const ok = host.querySelector('.blind-ok');
       if (ok) ok.focus({ preventScroll: true });
     }, 400);
@@ -825,9 +830,8 @@ function drawBlindBox() {
   if (!list.length || total <= 0) { toast('盲盒暂时没有配置好，请告诉家长'); return; }
   let needle = Math.random() * total, picked = list[list.length - 1];
   for (const item of list) { needle -= Number(item.chance); if (needle <= 0) { picked = item; break; } }
-  pointsStore().spent.push({ id: `blindbox|${Date.now()}`, prizeId: `blindbox:${picked.id}`, name: `盲盒：${picked.name}`, cost, date: todayKey(), at: Date.now(), blindBox: true });
-  save(); renderPoints(); renderPointsBadge(); bumpPill();
-  openBlindReveal(picked);
+  // 先把礼物盒给出来，扣分留到孩子点开的那一刻（见 openBlindReveal 内部）
+  openBlindReveal(picked, cost);
 }
 // 已经勾掉的今天任务也算进来，打开就有数
 function backfillTodayPoints() {
