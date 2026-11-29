@@ -446,6 +446,15 @@ const DEFAULT_PRIZES = [
   { id: 'book', icon: '📖', name: '一本书 / 一本漫画', cost: 120, note: '去书店自己挑一本' },
   { id: 'zoo', icon: '🐼', name: '动物园一整天', cost: 260, note: '周末出门，一整天都算' }
 ];
+const DEFAULT_BLIND_BOX = [
+  { id: 'happy', icon: '💌', name: '祝你天天开心', note: '今天也要有好心情', chance: 40 },
+  { id: 'stationery', icon: '✏️', name: '小文具', note: '选一件小文具', chance: 30 },
+  { id: 'toy', icon: '🧸', name: '小玩具', note: '选一个小玩具', chance: 20 },
+  { id: 'book', icon: '📖', name: '一本书 / 一本漫画', note: '去书店自己挑一本', chance: 8 },
+  { id: 'dinner', icon: '🍜', name: '晚餐我说了算', note: '点一次外卖，或选今晚吃什么', chance: 1.5 },
+  { id: 'play30', icon: '⏳', name: '周末多玩 30 分钟', note: '周末任选一天，说一声就行', chance: 0.4 },
+  { id: 'zoo', icon: '🐼', name: '动物园一整天', note: '周末出门，一整天都算', chance: 0.1 }
+];
 const POINT_RULES = [
   ['爸爸奥数', 3],
   ['学校作业 / 语文 / 英语', 2],
@@ -570,6 +579,10 @@ function dayShortLabel(key) {
 }
 let ledgerShown = 16;
 function prizeList() { return Array.isArray(data.prizes) ? data.prizes : DEFAULT_PRIZES; }
+function blindBoxList() {
+  if (!Array.isArray(data.blindBox)) data.blindBox = DEFAULT_BLIND_BOX.map(p => ({ ...p }));
+  return data.blindBox;
+}
 function ensurePrizeArray() {
   if (!Array.isArray(data.prizes)) data.prizes = DEFAULT_PRIZES.map(p => ({ ...p }));
   return data.prizes;
@@ -615,6 +628,14 @@ function renderPoints() {
       </button>`;
     }).join('');
     grid.querySelectorAll('[data-prize]').forEach(b => b.onclick = () => redeemPrize(b.dataset.prize));
+  }
+
+  const blindHost = document.getElementById('blindBoxHost');
+  if (blindHost) {
+    const cost = 2, ready = bal >= cost;
+    blindHost.innerHTML = `<button class="blind-box-card ${ready ? 'ready' : ''}" id="drawBlindBox" type="button"><span class="blind-box-icon" aria-hidden="true">🎁</span><span><b>2 分抽一次</b><small>${ready ? '打开看看今天的惊喜' : `还差 ${cost - bal} 分`}</small></span><strong>${ready ? '打开盲盒' : '继续攒分'}</strong></button>`;
+    const draw = document.getElementById('drawBlindBox');
+    if (draw) draw.onclick = drawBlindBox;
   }
 
   const rules = document.getElementById('ruleGrid');
@@ -684,6 +705,18 @@ function redeemPrize(id) {
     toast(`换好了：${p.name}（−${p.cost} 分）`);
   }, `输入密码后兑换「${p.name}」`);
 }
+function drawBlindBox() {
+  const cost = 2, bal = pointsBalance();
+  if (bal < cost) { toast(`还差 ${cost - bal} 分，再攒攒`); return; }
+  const list = blindBoxList().filter(p => Number(p.chance) > 0);
+  const total = list.reduce((n, p) => n + Number(p.chance), 0);
+  if (!list.length || total <= 0) { toast('盲盒暂时没有配置好，请告诉家长'); return; }
+  let needle = Math.random() * total, picked = list[list.length - 1];
+  for (const item of list) { needle -= Number(item.chance); if (needle <= 0) { picked = item; break; } }
+  pointsStore().spent.push({ id: `blindbox|${Date.now()}`, prizeId: `blindbox:${picked.id}`, name: `盲盒：${picked.name}`, cost, date: todayKey(), at: Date.now(), blindBox: true });
+  save(); renderPoints(); renderPointsBadge(); bumpPill();
+  toast(`盲盒打开了：${picked.icon || '🎁'} ${picked.name}`);
+}
 // 已经勾掉的今天任务也算进来，打开就有数
 function backfillTodayPoints() {
   const key = todayKey(), list = tasksFor(key);
@@ -715,6 +748,10 @@ function renderPrizeSettings() {
       <button class="prize-del" data-pdel="${i}" type="button" aria-label="删除这个礼品">×</button>
     </div>`).join('')}</div>
     <p class="prize-settings-note">分值改多少都不会影响已经攒下的分和兑换记录；删掉礼品，换过的记录也还在。</p>
+  </div><div class="schedule-settings blind-box-settings">
+    <div class="schedule-settings-head"><div><h3>积分盲盒</h3><p>每次消耗 2 分；概率总和不必正好等于 100，系统会按比例抽取。</p></div></div>
+    <div class="blind-box-edit-list">${blindBoxList().map((p, i) => `<div class="blind-box-edit-row"><span class="blind-box-edit-icon">${hwEsc(p.icon || '🎁')}</span><input data-bbn="${i}" value="${escapeAttr(p.name || '')}" maxlength="24" aria-label="盲盒奖品名称" /><input data-bbc="${i}" type="number" inputmode="decimal" min="0" max="100" step="0.1" value="${Number(p.chance) || 0}" aria-label="盲盒概率" /><span class="blind-box-percent">%</span></div>`).join('')}</div>
+    <p class="prize-settings-note">默认概率：祝福 40%、小文具 30%、小玩具 20%、书 8%、晚餐 1.5%、多玩 0.4%、动物园 0.1%。</p>
   </div>`;
   const box = document.getElementById('prizeEditList');
   const arr = () => ensurePrizeArray();
@@ -749,6 +786,14 @@ function renderPrizeSettings() {
     const last = rows[rows.length - 1];
     if (last) { const input = last.querySelector('[data-pn]'); if (input) { input.focus(); input.select(); } }
   };
+  host.querySelectorAll('[data-bbn]').forEach(el => el.oninput = () => {
+    const item = blindBoxList()[Number(el.dataset.bbn)];
+    if (item) { item.name = el.value; save(); renderPoints(); }
+  });
+  host.querySelectorAll('[data-bbc]').forEach(el => el.oninput = () => {
+    const item = blindBoxList()[Number(el.dataset.bbc)];
+    if (item) { item.chance = Math.max(0, Math.min(100, Number(el.value) || 0)); save(); }
+  });
 }
 
 // 英语小天地：次数照旧累加，积分按「每项每天一次」给，点多少下都不重复加
