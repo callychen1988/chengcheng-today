@@ -484,6 +484,9 @@ body.blind-lock{overflow:hidden}
   .blind-stage,.blind-prize{animation:none!important}
 }
 .blind-gift.nudge .blind-gift-emoji{animation:blindShake .38s ease-in-out}
-.blind-skip{display:block;margin:10px auto 0;padding:8px 14px;background:transparent;color:#a09a8c;font-size:12.5px;letter-spacing:.02em;border-radius:10px}
-.blind-skip:hover,.blind-skip:focus-visible{color:#8a8375;background:rgba(140,145,136,.1)}
+/* 「先不开」：米色卡片上要靠白底+描边才看得见，42px 便于孩子点 */
+.blind-skip{display:block;margin:14px auto 0;height:42px;padding:0 26px;background:#fff;color:#5f5342;font-size:14px;font-weight:650;letter-spacing:.02em;border:1.5px solid #cbbfa8;border-radius:12px;box-shadow:0 1px 3px rgba(90,72,40,.1)}
+.blind-skip:hover{background:#f5efe1;border-color:#b8a685;color:#4a3f30}
+.blind-skip:focus-visible{outline:3px solid rgba(87,117,101,.45);outline-offset:2px;background:#f5efe1;border-color:#b8a685;color:#4a3f30}
+.blind-skip:active{transform:translateY(1px);box-shadow:none}
 .blind-skip.hidden{display:none}
