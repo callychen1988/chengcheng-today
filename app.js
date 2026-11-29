@@ -147,6 +147,16 @@ function homeworkParse(week,i){
   blocks.forEach(b=>{if(b.type==='task'){b.hash=hwHash(b.text+'#'+n);b.done=!!done[b.hash];n++}});
   return {blocks,total:n,done:blocks.filter(b=>b.type==='task'&&b.done).length};
 }
+// 抽出任务里的链接（音频、视频、资料），尾部标点不算链接
+function hwLink(text){
+  const m=String(text||'').match(/https?:\/\/[^\s<>"']+/i);
+  return m?m[0].replace(/[）)。，、；;,."'！!？?]+$/,''):'';
+}
+function hwTaskHtml(b,i){
+  const task=`<button class="hw-task${b.done?' done':''}" data-hw-type="${i}" data-hw-hash="${b.hash}" aria-pressed="${b.done}"><span class="hw-check"><svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 12.6 9.7 17.2 19 7.8'/></svg></span><span class="hw-text">${hwEsc(b.text)}</span></button>`;
+  const url=hwLink(b.text);
+  return url?`<div class="hw-row">${task}<a class="hw-open" href="${hwEsc(url)}" target="_blank" rel="noopener noreferrer">打开</a></div>`:task;
+}
 function homeworkBlocksHtml(week,i){
   const {blocks,total,done}=homeworkParse(week,i);
   if(!blocks.length)return '<div class="hw-empty">家长还没有更新本周内容</div>';
@@ -155,7 +165,7 @@ function homeworkBlocksHtml(week,i){
     ?`<div class="hw-section">${hwEsc(b.text)}</div>`
     :b.type==='note'
       ?`<div class="hw-note">${hwEsc(b.text)}</div>`
-      :`<button class="hw-task${b.done?' done':''}" data-hw-type="${i}" data-hw-hash="${b.hash}" aria-pressed="${b.done}"><span class="hw-check"><svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 12.6 9.7 17.2 19 7.8'/></svg></span><span class="hw-text">${hwEsc(b.text)}</span></button>`).join('');
+      :hwTaskHtml(b,i)).join('');
 }
 function homeworkStats(week,i){const s=homeworkParse(week,i);return {tasks:s.total,done:s.done}}
 function renderHomework(editable=false){const week=homeworkForWeek(),targetId=editable?'homeworkSettingsCards':'homeworkCards',cards=document.getElementById(targetId);if(!cards)return;cards.innerHTML=homeworkTypes.map((type,i)=>editable?`<article class="homework-card"><div class="homework-card-head"><span class="homework-emoji">${type[2]}</span><div><h3>${type[0]}</h3><p>${type[1]}</p></div></div><textarea data-homework-text="${i}" maxlength="300" placeholder="家长把本周作业写在这里…"></textarea><div class="hw-count" data-hw-count="${i}">写完后会自动拆成可勾选的任务</div><label class="homework-upload">＋ 上传本周资料<input type="file" data-homework-file="${i}" accept="image/*,.pdf,.doc,.docx,.txt" /></label><div class="homework-file" data-homework-name="${i}">${week[i]?.fileName||'还没有附件'}</div></article>`:`<article class="homework-card homework-card-readonly"><div class="homework-card-head"><span class="homework-emoji">${type[2]}</span><div><h3>${type[0]}</h3><p>${type[1]}</p></div></div><div class="hw-blocks">${homeworkBlocksHtml(week,i)}</div><div class="homework-file" data-homework-name="${i}">${week[i]?.fileName?`已上传：${week[i].fileName}`:'本周还没有资料'}</div></article>`).join('');if(editable){cards.querySelectorAll('[data-homework-text]').forEach(input=>{const idx=Number(input.dataset.homeworkText);const refreshCount=()=>{const badge=cards.querySelector('[data-hw-count="'+idx+'"]');if(!badge)return;const st=homeworkStats(week,idx);badge.textContent=st.tasks?'已识别 '+st.tasks+' 条任务，孩子端可以直接点':'写完后会自动拆成可勾选的任务'};input.value=week[idx]?.text||'';refreshCount();input.oninput=()=>{week[idx]={...(week[idx]||{}),text:input.value};save();refreshCount()}});cards.querySelectorAll('[data-homework-file]').forEach(input=>input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{const i=Number(input.dataset.homeworkFile),fileId=await putMedia(file);week[i]={...(week[i]||{}),fileId,fileName:file.name};save();renderHomework(true);renderHomework(false)}catch(error){alert('附件暂时没有保存成功，请稍后重试')}})}else cards.querySelectorAll('[data-hw-type]').forEach(btn=>{btn.onclick=()=>{const i=Number(btn.dataset.hwType),h=btn.dataset.hwHash,item=week[i]||(week[i]={});item.done=item.done||{};if(item.done[h])delete item.done[h];else item.done[h]=true;syncHomeworkPoints(i,h,!!item.done[h],btn);save();renderHomework(false)}});const attachmentCount=homeworkTypes.filter((_,i)=>week[i]?.fileName).length;const status=document.getElementById(editable?'homeworkSettingsStatus':'homeworkStatus');if(status)status.textContent=attachmentCount?`本周已上传 ${attachmentCount} 份资料`:'本周还没有上传附件'}
