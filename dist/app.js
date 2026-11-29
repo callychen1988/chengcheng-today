@@ -117,6 +117,8 @@ function homeworkForWeek(){const key=weekKeys()[0];if(!data.homeworkWeeks[key])d
 function ensureHomeworkSettings(){const family=document.getElementById('familyView');if(!family)return;let block=family.querySelector('.homework-settings');if(!block){block=document.createElement('div');block.className='homework-settings';block.innerHTML='<div class="schedule-settings-head"><div><h3>本周课外作业</h3><p>家长在这里更新昂立英语、架子鼓和舞蹈作业，孩子页面只负责查看。</p></div><span id="homeworkSettingsStatus" class="homework-settings-status">本周还没有上传附件</span></div><div id="homeworkSettingsCards" class="homework-settings-grid"></div>'}const header=family.querySelector('.view-header');if(header&&block.previousElementSibling!==header)header.after(block);const familyGrid=family.querySelector('.family-grid'),schedule=family.querySelector('.schedule-settings');if(familyGrid&&schedule&&schedule.nextElementSibling!==familyGrid)schedule.after(familyGrid)}
 const HW_NOTE_RE=/^[\u{1F53A}\u{1F4A1}\u{1F49C}\u{2764}\u{1F4CC}\u{1F514}\u{1F31F}\u{1F60A}\u26A0]/u;
 const HW_EMOJI_RE=/^[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{1F1E6}-\u{1F1FF}]/u;
+// 整串去掉行首图标：连带 ZWJ / 变体选择符 / 肤色一起删，避免留下「‍♀️」这种碎片
+const HW_EMOJI_CLUSTER_RE=/^(?:[\p{Extended_Pictographic}\u200D\uFE0F\u20E3\u{1F3FB}-\u{1F3FF}\u{1F1E6}-\u{1F1FF}])+/u;
 const HW_HEAD_RE=/^[一二三四五六七八九十]+\s*[、.．]/;
 const HW_MARK_RE=/^(?:\d{1,2}\s*[.、．)）]\s*|\d\ufe0f?\u20e3\s*|[（(]\d{1,2}[)）]\s*|[①②③④⑤⑥⑦⑧⑨⑩]\s*|[•·]\s*|[-*]\s+)/;
 const hwHash=text=>{let h=0;for(let i=0;i<text.length;i++)h=(h*31+text.charCodeAt(i))|0;return (h>>>0).toString(36)};
@@ -131,7 +133,7 @@ function parseHomework(text){
     if(HW_HEAD_RE.test(line)){out.push({type:'head',text:line});return}
     if(HW_NOTE_RE.test(line)){out.push({type:'note',text:line});return}
     // 带链接的行（音频、资料、视频）是要去做的事，不当作小标题；去掉行首图标，前面给勾选圈
-    if(/https?:\/\//i.test(line)){const clean=line.replace(HW_EMOJI_RE,'').trim();out.push({type:'task',text:clean||line});return}
+    if(/https?:\/\//i.test(line)){const clean=line.replace(HW_EMOJI_CLUSTER_RE,'').trim();out.push({type:'task',text:clean||line});return}
     if(HW_EMOJI_RE.test(line)){out.push({type:'head',text:line});return}
     if(last&&(last.type==='task'||last.type==='note')){last.text+=' '+line;return}
     out.push({type:'task',text:line});
