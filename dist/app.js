@@ -130,6 +130,8 @@ function parseHomework(text){
     if(HW_MARK_RE.test(line)){const rest=line.replace(HW_MARK_RE,'').trim();out.push({type:'task',text:rest||line});return}
     if(HW_HEAD_RE.test(line)){out.push({type:'head',text:line});return}
     if(HW_NOTE_RE.test(line)){out.push({type:'note',text:line});return}
+    // 带链接的行（音频、资料、视频）是要去做的事，不当作小标题；去掉行首图标，前面给勾选圈
+    if(/https?:\/\//i.test(line)){const clean=line.replace(HW_EMOJI_RE,'').trim();out.push({type:'task',text:clean||line});return}
     if(HW_EMOJI_RE.test(line)){out.push({type:'head',text:line});return}
     if(last&&(last.type==='task'||last.type==='note')){last.text+=' '+line;return}
     out.push({type:'task',text:line});
