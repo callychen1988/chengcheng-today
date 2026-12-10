@@ -260,7 +260,7 @@ function renderGrowth(){
 function showView(name){document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));if(name==='today'){['todayView','todayScheduleView','todayQuickNav'].forEach(id=>document.getElementById(id)?.classList.remove('hidden'));renderToday()}else document.getElementById(name+'View').classList.remove('hidden');document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='week'){if(!keepWeekEdit)weekEdit=false;keepWeekEdit=false;renderWeek()}if(name==='chinese'){}if(name==='homework')renderHomework(false);if(name==='family'){ensureHomeworkSettings();renderHomework(true)}if(name==='english')renderEnglish();if(name==='mistakes')renderMistakes();if(name==='growth')renderGrowth();if(name==='points')renderPoints()}
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{const v=b.dataset.view;if(v==='family'){enterFamily();return}parentUnlocked=false;showView(v)});
 document.getElementById('addTask').onclick=()=>{const input=document.getElementById('newTask');if(!input.value.trim())return;ensureDay(todayKey()).push(['','',input.value.trim(),'自己的事',false]);input.value='';save();renderToday()};document.getElementById('newTask').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('addTask').click()});document.getElementById('clearDone').onclick=()=>{const list=ensureDay(todayKey());list.forEach(t=>t[4]=false);data.custom=data.custom.filter(t=>!t.done);syncHistory();renderToday()};
-document.getElementById('addMistake').onclick=()=>document.getElementById('mistakeModal').classList.remove('hidden');document.querySelector('[data-close="mistakeModal"]').onclick=()=>document.getElementById('mistakeModal').classList.add('hidden');document.getElementById('saveMistake').onclick=()=>{const subject=document.getElementById('mistakeSubject').value.trim()||'待整理',text=document.getElementById('mistakeText').value.trim()||'还没写下错因';data.mistakes.unshift({subject,text,date:'刚刚'});save();awardReviewPoints();document.getElementById('mistakeModal').classList.add('hidden');document.getElementById('mistakeSubject').value='';document.getElementById('mistakeText').value='';renderMistakes()};
+document.getElementById('addMistake').onclick=()=>document.getElementById('mistakeModal').classList.remove('hidden');document.querySelector('[data-close="mistakeModal"]').onclick=()=>document.getElementById('mistakeModal').classList.add('hidden');document.getElementById('saveMistake').onclick=()=>{const subject=document.getElementById('mistakeSubject').value.trim()||'待整理',text=document.getElementById('mistakeText').value.trim()||'还没写下错因';data.mistakes.unshift({id:`mistake-${Date.now()}`,subject,text,date:'刚刚'});save();awardReviewPoints();document.getElementById('mistakeModal').classList.add('hidden');document.getElementById('mistakeSubject').value='';document.getElementById('mistakeText').value='';renderMistakes()};
 function loadSettings(){const g=id=>document.getElementById(id);const w=g('weekdayCare'),b=g('backupCare'),p=g('pickupNote');if(w)w.value=data.settings.weekdayCare||'待确认';if(b)b.value=data.settings.backupCare||'待确认';if(p)p.value=data.settings.pickupNote||'';const wk=g('wakeTime'),sl=g('sleepTime');if(wk)wk.value=data.settings.wakeTime||'07:00';if(sl)sl.value=data.settings.sleepTime||'21:00'}document.getElementById('saveGrowthNote').onclick=()=>{let record=data.history.find(x=>x.date===todayKey());if(!record){syncHistory();record=data.history.find(x=>x.date===todayKey())}record.note=document.getElementById('growthNote').value.trim();save();renderGrowth()};document.getElementById('saveHomework').onclick=()=>{save();const status=document.getElementById('homeworkStatus');if(status)status.textContent='本周作业已保存';};document.getElementById('openSettings').onclick=()=>enterFamily();
 renderToday();loadSettings();ensureHomeworkSettings();renderHomework(false);document.querySelector('#homeworkView .homework-footer')?.remove();const familyNav=document.querySelector('.bottom-nav button[data-view="family"]');if(familyNav)familyNav.innerHTML='<span aria-hidden="true">♡</span>设置';const familyView=document.getElementById('familyView');if(familyView){familyView.querySelector('.section-kicker').textContent='SETTINGS / 设置';familyView.querySelector('h2').textContent='家长设置'}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDateIfChanged()});window.addEventListener('focus',refreshDateIfChanged);window.addEventListener('pageshow',refreshDateIfChanged);setInterval(refreshDateIfChanged,60000);
@@ -275,8 +275,177 @@ document.getElementById('captureMistake').onclick=()=>captureModal.classList.rem
 document.getElementById('mistakePhoto').onchange=e=>{capturePhoto=e.target.files[0]||null;const preview=document.getElementById('photoPreview');if(capturePhoto){preview.src=URL.createObjectURL(capturePhoto);preview.classList.remove('hidden')}else preview.classList.add('hidden')};
 document.getElementById('recordReflection').onclick=async()=>{const button=document.getElementById('recordReflection'),status=document.getElementById('recordStatus');if(recorder&&recorder.state==='recording'){recorder.stop();button.textContent='● 开始录音';button.classList.remove('recording');status.textContent='录音已完成';return}try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});recordingChunks=[];recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>{if(e.data.size)recordingChunks.push(e.data)};recorder.onstop=()=>{captureAudio=new Blob(recordingChunks,{type:recorder.mimeType||'audio/webm'});document.getElementById('reflectionAudio').src=URL.createObjectURL(captureAudio);document.getElementById('reflectionAudio').classList.remove('hidden');stream.getTracks().forEach(t=>t.stop())};recorder.start();button.textContent='■ 停止录音';button.classList.add('recording');status.textContent='正在听你说…'}catch(error){status.textContent='暂时不能录音，也可以写下来';console.warn(error)}};
 document.getElementById('saveCapture').onclick=async()=>{const subject=document.getElementById('captureSubject').value.trim()||'待整理',text=document.getElementById('captureText').value.trim()||'还没写下反思';let photoId=null,audioId=null;try{if(capturePhoto)photoId=await putMedia(capturePhoto);if(captureAudio)audioId=await putMedia(captureAudio)}catch(error){alert('媒体暂时没有保存成功，请稍后重试');console.warn(error)}data.mistakes.unshift({id:`mistake-${Date.now()}`,subject,text,date:'刚刚',photoId,audioId,source:'澄澄的今天'});save();awardReviewPoints();capturePhoto=null;captureAudio=null;captureModal.classList.add('hidden');document.getElementById('mistakePhoto').value='';document.getElementById('captureSubject').value='';document.getElementById('captureText').value='';document.getElementById('photoPreview').classList.add('hidden');document.getElementById('reflectionAudio').classList.add('hidden');renderMistakes()};
-document.getElementById('exportGrowth').onclick=async()=>{const records=[];for(const item of data.mistakes){const copy={...item};if(item.photoId){const blob=await getMedia(item.photoId);if(blob)copy.photo=await blobToDataUrl(blob)}if(item.audioId){const blob=await getMedia(item.audioId);if(blob)copy.audio=await blobToDataUrl(blob)}records.push(copy)}const payload={format:'ccgrowth',version:1,exportedAt:new Date().toISOString(),childLabel:'澄澄',mistakes:records,history:data.history,settings:{}};const blob=new Blob([JSON.stringify(payload)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`澄澄成长记录_${todayKey()}.ccgrowth`;a.click();URL.revokeObjectURL(url)};
-document.getElementById('importGrowth').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const payload=JSON.parse(await file.text()),incoming=Array.isArray(payload.mistakes)?payload.mistakes:[];for(const item of incoming){if(data.mistakes.some(x=>x.id&&x.id===item.id))continue;const copy={...item};if(item.photo){copy.photoId=await putMedia(await (await fetch(item.photo)).blob());delete copy.photo}if(item.audio){copy.audioId=await putMedia(await (await fetch(item.audio)).blob());delete copy.audio}data.mistakes.push(copy)}if(Array.isArray(payload.history)){const known=new Set(data.history.map(x=>x.date));data.history.push(...payload.history.filter(x=>!known.has(x.date)))}save();alert(`已导入 ${incoming.length} 条成长记录`);renderMistakes();renderGrowth()}catch(error){alert('这个记录文件无法读取');console.warn(error)}e.target.value=''};
+async function exportHomeworkWeeks(){
+  const out={};
+  for(const [wk,week] of Object.entries(data.homeworkWeeks||{})){
+    if(!week||typeof week!=='object')continue;
+    out[wk]={};
+    for(const [idx,item] of Object.entries(week)){
+      if(!item||typeof item!=='object')continue;
+      const copy={text:item.text||'',fileName:item.fileName||'',done:{...(item.done||{})}};
+      if(item.fileId){
+        try{
+          const blob=await getMedia(item.fileId);
+          if(blob&&blob.size<=4*1024*1024)copy.fileData=await blobToDataUrl(blob);
+        }catch(e){}
+      }
+      out[wk][idx]=copy;
+    }
+  }
+  return out;
+}
+const mistakeSignature=m=>`${m?.subject||''}|${m?.date||''}|${m?.text||''}`;
+const scheduleEqualsTemplate=tasks=>{
+  for(let i=0;i<7;i++){
+    if(taskSig(tasks?.[i]||[])!==taskSig(weeklyTemplate[i]||[]))return false;
+  }
+  return true;
+};
+document.getElementById('exportGrowth').onclick=async()=>{
+  const records=[];
+  for(const item of data.mistakes){
+    const copy={...item};
+    if(item.photoId){const blob=await getMedia(item.photoId);if(blob)copy.photo=await blobToDataUrl(blob)}
+    if(item.audioId){const blob=await getMedia(item.audioId);if(blob)copy.audio=await blobToDataUrl(blob)}
+    delete copy.photoId; delete copy.audioId;
+    records.push(copy);
+  }
+  const P=pointsStore();
+  const payload={
+    format:'ccgrowth', version:2, exportedAt:new Date().toISOString(), childLabel:'澄澄',
+    mistakes:records, history:data.history,
+    points:{ledger:[...P.ledger],spent:[...P.spent]},
+    english:data.english||{},
+    homeworkWeeks:await exportHomeworkWeeks(),
+    days:data.days||{},
+    tasks:data.tasks||{},
+    prizes:sanitizePrizeList(prizeList()),
+    blindBox:sanitizeBlindBoxList(blindBoxList()),
+    settings:{
+      wakeTime:data.settings.wakeTime||'07:00',
+      sleepTime:data.settings.sleepTime||'21:00',
+      weekdayCare:data.settings.weekdayCare||'待确认',
+      backupCare:data.settings.backupCare||'待确认',
+      pickupNote:data.settings.pickupNote||''
+    }
+  };
+  const blob=new Blob([JSON.stringify(payload)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=`澄澄成长记录_${todayKey()}.ccgrowth`;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+};
+document.getElementById('importGrowth').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+    const payload=JSON.parse(await file.text());
+    if(!payload||(payload.format!=='ccgrowth'&&!Array.isArray(payload.mistakes)))throw new Error('invalid growth file');
+    const P=pointsStore();
+    const wasFresh=!data.mistakes.length&&!P.ledger.length&&!P.spent.length;
+    const incoming=Array.isArray(payload.mistakes)?payload.mistakes:[];
+    const knownSigs=new Set(data.mistakes.filter(x=>!x.id).map(mistakeSignature));
+    let addedMistakes=0, addedLedger=0, addedSpent=0;
+    for(const item of incoming){
+      if(!item||typeof item!=='object')continue;
+      if(item.id&&data.mistakes.some(x=>x.id&&x.id===item.id))continue;
+      if(!item.id&&knownSigs.has(mistakeSignature(item)))continue;
+      const copy={...item};
+      delete copy.photoId; delete copy.audioId;
+      if(item.photo){copy.photoId=await putMedia(await (await fetch(item.photo)).blob());delete copy.photo}
+      if(item.audio){copy.audioId=await putMedia(await (await fetch(item.audio)).blob());delete copy.audio}
+      data.mistakes.push(copy);
+      if(!item.id)knownSigs.add(mistakeSignature(item));
+      addedMistakes++;
+    }
+    if(Array.isArray(payload.history)){
+      const byDate=new Map(data.history.map(x=>[x.date,x]));
+      payload.history.forEach(item=>{
+        if(!item||!item.date)return;
+        const cur=byDate.get(item.date);
+        if(!cur){data.history.push(item);byDate.set(item.date,item);return}
+        if(!cur.note&&item.note)cur.note=item.note;
+        if((Number(item.completed)||0)>(Number(cur.completed)||0))Object.assign(cur,{...item,note:cur.note||item.note||''});
+      });
+      data.history.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+      data.history=data.history.slice(0,60);
+    }
+    if(payload.points&&typeof payload.points==='object'){
+      const knownLedger=new Set(P.ledger.map(x=>x.id));
+      (Array.isArray(payload.points.ledger)?payload.points.ledger:[]).forEach(x=>{
+        if(x&&x.id&&!knownLedger.has(x.id)){knownLedger.add(x.id);P.ledger.push(x);addedLedger++}
+      });
+      const knownSpent=new Set(P.spent.map(x=>x.id));
+      (Array.isArray(payload.points.spent)?payload.points.spent:[]).forEach(x=>{
+        if(x&&x.id&&!knownSpent.has(x.id)){knownSpent.add(x.id);P.spent.push(x);addedSpent++}
+      });
+    }
+    if(payload.english&&typeof payload.english==='object'){
+      Object.entries(payload.english).forEach(([k,rec])=>{
+        if(!Array.isArray(rec))return;
+        if(!Array.isArray(data.english[k])){data.english[k]=rec.map(n=>Number(n)||0);return}
+        [0,1,2].forEach(i=>{data.english[k][i]=Math.max(Number(data.english[k][i])||0,Number(rec[i])||0)});
+      });
+    }
+    if(payload.homeworkWeeks&&typeof payload.homeworkWeeks==='object'){
+      for(const [wk,week] of Object.entries(payload.homeworkWeeks)){
+        if(!week||typeof week!=='object')continue;
+        const curWeek=data.homeworkWeeks[wk]||(data.homeworkWeeks[wk]={});
+        for(const [idx,hwItem] of Object.entries(week)){
+          if(!hwItem||typeof hwItem!=='object')continue;
+          const cur=curWeek[idx]||{};
+          if(!cur.text&&hwItem.text){
+            const next={text:hwItem.text,fileName:hwItem.fileName||'',done:{...(hwItem.done||{})}};
+            if(hwItem.fileData){try{next.fileId=await putMedia(await (await fetch(hwItem.fileData)).blob())}catch(err){}}
+            curWeek[idx]=next;
+          }else if(cur.text===hwItem.text){
+            cur.done={...(hwItem.done||{}),...(cur.done||{})};
+            if(!cur.fileId&&hwItem.fileData){
+              try{cur.fileId=await putMedia(await (await fetch(hwItem.fileData)).blob());if(!cur.fileName&&hwItem.fileName)cur.fileName=hwItem.fileName}catch(err){}
+            }
+            curWeek[idx]=cur;
+          }
+        }
+      }
+    }
+    if(payload.days&&typeof payload.days==='object'){
+      Object.entries(payload.days).forEach(([dk,list])=>{
+        if(!Array.isArray(list))return;
+        const incomingDay=list.map(normalizeTask), cur=data.days[dk];
+        if(!Array.isArray(cur)||wasFresh){data.days[dk]=incomingDay;return}
+        if(!cur.some(t=>t[4])&&taskSig(cur)===taskSig(templateFor(dk))&&(incomingDay.some(t=>t[4])||taskSig(incomingDay)!==taskSig(templateFor(dk)))){
+          data.days[dk]=incomingDay;
+        }
+      });
+    }
+    if(payload.tasks&&typeof payload.tasks==='object'&&(wasFresh||!hasAnySchedule()||scheduleEqualsTemplate(data.tasks))){
+      for(let i=0;i<7;i++){
+        if(Array.isArray(payload.tasks[i]))data.tasks[i]=payload.tasks[i].map(normalizeTask);
+      }
+      familyDraft=JSON.parse(JSON.stringify(data.tasks));
+    }
+    if(Array.isArray(payload.prizes)&&(wasFresh||!Array.isArray(data.prizes)))data.prizes=sanitizePrizeList(payload.prizes);
+    if(Array.isArray(payload.blindBox)&&(wasFresh||!Array.isArray(data.blindBox)))data.blindBox=sanitizeBlindBoxList(payload.blindBox);
+    if(payload.settings&&typeof payload.settings==='object'){
+      if(payload.settings.wakeTime&&(wasFresh||!data.settings.wakeTime||data.settings.wakeTime==='07:00'))data.settings.wakeTime=payload.settings.wakeTime;
+      if(payload.settings.sleepTime&&(wasFresh||!data.settings.sleepTime||data.settings.sleepTime==='21:00'))data.settings.sleepTime=payload.settings.sleepTime;
+      if(payload.settings.weekdayCare&&(wasFresh||!data.settings.weekdayCare||data.settings.weekdayCare==='待确认'))data.settings.weekdayCare=payload.settings.weekdayCare;
+      if(payload.settings.backupCare&&(wasFresh||!data.settings.backupCare||data.settings.backupCare==='待确认'))data.settings.backupCare=payload.settings.backupCare;
+      if(payload.settings.pickupNote&&(wasFresh||!data.settings.pickupNote))data.settings.pickupNote=payload.settings.pickupNote;
+    }
+    save();
+    loadSettings();
+    if(typeof updateRoutineDisplay==='function')updateRoutineDisplay();
+    if(typeof renderFamilyEditor==='function')renderFamilyEditor();
+    renderToday();renderWeek();renderEnglish();renderHomework(false);renderHomework(true);
+    renderMistakes();renderGrowth();
+    if(typeof renderPointsBadge==='function')renderPointsBadge();
+    if(typeof renderPoints==='function')renderPoints();
+    if(typeof renderPrizeSettings==='function')renderPrizeSettings();
+    const parts=[];
+    if(addedMistakes)parts.push(`错题 ${addedMistakes} 条`);
+    if(addedLedger||addedSpent)parts.push(`积分记录 ${addedLedger+addedSpent} 条`);
+    alert(parts.length?`已导入（${parts.join('，')}），其余数据已合并`:'已合并成长与备份记录');
+  }catch(error){alert('这个记录文件无法读取');console.warn(error)}
+  e.target.value='';
+};
 let familyDraft=JSON.parse(JSON.stringify(data.tasks||{})),familyScheduleDirty=false;
 function setScheduleStatus(text,dirty=false){const el=document.getElementById('scheduleSaveStatus');if(el){el.textContent=text;el.classList.toggle('dirty',dirty)}}
 function markFamilyScheduleDirty(){familyScheduleDirty=true;setScheduleStatus('有未保存修改',true)}
@@ -315,6 +484,24 @@ renderFamilyEditor();
 /* ===== 本周内容发布与同步：电脑发布，iPad 只读拉取 ===== */
 const GH_REPO='callychen1988/chengcheng-today', GH_BRANCH='main', CONTENT_PATH='content.json', GH_TOKEN_KEY='cc-gh-token';
 const bytesToB64=bytes=>{let s='';for(const byte of bytes)s+=String.fromCharCode(byte);return btoa(s)};
+function sanitizePrizeList(list,fallbackTs=Date.now()){
+  return (Array.isArray(list)?list:[]).map((p,idx)=>({
+    id:p&&p.id?String(p.id):`p${fallbackTs}-${idx}`,
+    icon:(p&&p.icon)||'🎁',
+    name:String((p&&p.name)||''),
+    cost:Math.max(1,Math.min(999,Math.round(Number(p&&p.cost)||1))),
+    note:String((p&&p.note)||'')
+  }));
+}
+function sanitizeBlindBoxList(list,fallbackTs=Date.now()){
+  return (Array.isArray(list)?list:[]).map((p,idx)=>({
+    id:p&&p.id?String(p.id):`b${fallbackTs}-${idx}`,
+    icon:(p&&p.icon)||'🎁',
+    name:String((p&&p.name)||''),
+    note:String((p&&p.note)||''),
+    chance:Math.max(0,Math.min(100,Number(p&&p.chance)||0))
+  }));
+}
 function buildContentPayload(){
   const hw=homeworkForWeek(), homework={};
   homeworkTypes.forEach((type,i)=>{const item=hw[i]||{};homework[i]={text:item.text||'',fileName:item.fileName||''}});
@@ -322,15 +509,25 @@ function buildContentPayload(){
   for(let i=0;i<7;i++)tasks[i]=(data.tasks[i]||[]).map(t=>[t[0]||'',t[1]||'',t[2]||'',t[3]||'活动',false]);
   return {
     format:'chengcheng-content', version:1, updatedAt:new Date().toISOString(),
+    weekKey:weekKeys()[0],
     weekLabel:(()=>{const b=weekStart();return `${b.getMonth()+1}月${b.getDate()}日这周`})(),
     tasks, homework,
-    settings:{weekdayCare:data.settings.weekdayCare,backupCare:data.settings.backupCare,pickupNote:data.settings.pickupNote}
+    prizes:sanitizePrizeList(prizeList()),
+    blindBox:sanitizeBlindBoxList(blindBoxList()),
+    settings:{
+      wakeTime:data.settings.wakeTime||'07:00',
+      sleepTime:data.settings.sleepTime||'21:00',
+      weekdayCare:data.settings.weekdayCare,
+      backupCare:data.settings.backupCare,
+      pickupNote:data.settings.pickupNote
+    }
   };
 }
 function applyRemoteContent(content){
   if(!content||content.format!=='chengcheng-content')return false;
   const ts=Date.parse(content.updatedAt||'')||0; if(!ts)return false;
-  data.sync=data.sync||{tasksAt:0,homeworkAt:0,version:''};
+  data.sync=data.sync||{tasksAt:0,homeworkAt:0,configAt:0,version:''};
+  const prevConfigAt=data.sync.configAt||data.sync.tasksAt||0;
   let changed=false;
   if(content.tasks&&ts>(data.sync.tasksAt||0)){
     const next={};
@@ -338,7 +535,8 @@ function applyRemoteContent(content){
     data.tasks=next; data.sync.tasksAt=ts; changed=true;
   }
   if(content.homework&&ts>(data.sync.homeworkAt||0)){
-    const key=weekKeys()[0], week=data.homeworkWeeks[key]||(data.homeworkWeeks[key]={});
+    const key=/^\d{4}-\d{2}-\d{2}$/.test(content.weekKey||'')?content.weekKey:weekKeys()[0];
+    const week=data.homeworkWeeks[key]||(data.homeworkWeeks[key]={});
     Object.keys(content.homework).forEach(i=>{
       const incoming=content.homework[i]||{}, current=week[i]||{};
       if((incoming.text||'')!==(current.text||'')||(incoming.fileName||'')!==(current.fileName||''))
@@ -346,14 +544,34 @@ function applyRemoteContent(content){
     });
     data.sync.homeworkAt=ts; changed=true;
   }
-  if(content.settings&&content.tasks&&ts===(data.sync.tasksAt||0)){
-    ['weekdayCare','backupCare','pickupNote'].forEach(k=>{if(content.settings[k]!=null)data.settings[k]=content.settings[k]});
+  if(ts>prevConfigAt){
+    if(content.settings){
+      ['weekdayCare','backupCare','pickupNote','wakeTime','sleepTime'].forEach(k=>{
+        if(content.settings[k]!=null&&content.settings[k]!==''){
+          if(data.settings[k]!==content.settings[k])changed=true;
+          data.settings[k]=content.settings[k];
+        }
+      });
+    }
+    if(Array.isArray(content.prizes)){
+      data.prizes=sanitizePrizeList(content.prizes,ts);
+      changed=true;
+    }
+    if(Array.isArray(content.blindBox)){
+      data.blindBox=sanitizeBlindBoxList(content.blindBox,ts);
+      changed=true;
+    }
+    data.sync.configAt=ts;
   }
   data.sync.version=content.updatedAt||new Date(ts).toISOString();
   save();
   if(changed){
     familyDraft=JSON.parse(JSON.stringify(data.tasks));
     renderToday(); renderWeek(); renderHomework(false); renderFamilyEditor(); loadSettings();
+    if(typeof updateRoutineDisplay==='function')updateRoutineDisplay();
+    if(typeof renderPointsBadge==='function')renderPointsBadge();
+    if(typeof renderPoints==='function')renderPoints();
+    if(typeof renderPrizeSettings==='function')renderPrizeSettings();
   }
   return changed;
 }
@@ -393,7 +611,7 @@ async function publishToGitHub(){
     const res=await fetch(api,{method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(res.ok){
       const ts=Date.parse(content.updatedAt);
-      data.sync=data.sync||{};data.sync.tasksAt=ts;data.sync.homeworkAt=ts;data.sync.version=content.updatedAt;data.sync.source=true;save();
+      data.sync=data.sync||{};data.sync.tasksAt=ts;data.sync.homeworkAt=ts;data.sync.configAt=ts;data.sync.version=content.updatedAt;data.sync.source=true;save();
       setPublishStatus(`已发布 ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}，约 1 分钟后 iPad 刷新可见`);
     }else if(res.status===401||res.status===403){
       setPublishStatus('Token 无效或没有该仓库的写权限');
@@ -500,6 +718,7 @@ const pointsWeek = () => { const keys = weekKeys(); return pointsStore().ledger.
 const taskPointId=(key,task)=>`t|${key}|${task[0]||''}|${task[2]||''}`;
 function pointsForTask(task) {
   const title = task[2] || '', tag = task[3] || '';
+  if (/到家|吃饭|晚饭|晚餐/.test(title) || tag === '家庭') return 0;
   if (/奥数|数学/.test(title)) return 3;
   if (/学校|作业|语文|英语|昂立|绘本|单词/.test(title)) return 2;
   if (/舞蹈|架子鼓|活动|才艺|泉灵/.test(title)) return 2;
@@ -532,13 +751,14 @@ const hasPointId = id => pointsStore().ledger.some(x => x.id === id);
 
 function syncTaskPoints(key, task) {
   const id = taskPointId(key, task), msgs = [];
-  if (task[4]) {
+  const pts = pointsForTask(task);
+  if (task[4] && pts > 0) {
     const kind = task[3] === '自己的事' ? 'own' : 'task';
-    const got = awardPoints(id, task[2] || '一件小事', pointsForTask(task), kind);
+    const got = awardPoints(id, task[2] || '一件小事', pts, kind);
     if (got > 0) msgs.push(`+${got} 分 · ${task[2] || '一件小事'}`);
     else if (!hasPointId(id)) msgs.push(kind === 'own' ? '自己加的小事今天已经加满分了' : `今天的分攒满了（${POINTS_DAY_CAP} 分）`);
     renderPointsBadge(); bumpPill();
-  } else {
+  } else if (!task[4] || pts === 0) {
     const back = revokePoints(id);
     if (back === -1) msgs.push('这一笔记在昨天了，分不改');
     else if (back > 0) msgs.push(`退回 ${back} 分`);
@@ -552,7 +772,8 @@ function syncTaskPoints(key, task) {
 }
 function syncDayBonus(key) {
   const list = Array.isArray(data.days[key]) ? data.days[key] : tasksFor(key);
-  const allDone = list.length > 0 && list.every(t => t[4]);
+  const scoreTasks = list.filter(t => pointsForTask(t) > 0);
+  const allDone = scoreTasks.length > 0 && scoreTasks.every(t => t[4]);
   const id = `bonus|${key}`;
   if (allDone) return awardPoints(id, '今天全部做完', POINTS_BONUS, 'bonus');
   revokePoints(id);
@@ -843,10 +1064,12 @@ function drawBlindBox() {
 function backfillTodayPoints() {
   const key = todayKey(), list = tasksFor(key);
   list.forEach((t, i) => {
-    if (!t[4]) return;
-    awardPoints(taskPointId(key, t), t[2] || '一件小事', pointsForTask(t), t[3] === '自己的事' ? 'own' : 'task');
+    const id = taskPointId(key, t), pts = pointsForTask(t);
+    if (!t[4] || pts <= 0) { revokePoints(id); return; }
+    awardPoints(id, t[2] || '一件小事', pts, t[3] === '自己的事' ? 'own' : 'task');
   });
-  if (list.length && list.every(t => t[4])) awardPoints(`bonus|${key}`, '今天全部做完', POINTS_BONUS, 'bonus');
+  const scoreTasks = list.filter(t => pointsForTask(t) > 0);
+  if (scoreTasks.length && scoreTasks.every(t => t[4])) awardPoints(`bonus|${key}`, '今天全部做完', POINTS_BONUS, 'bonus');
   save();
 }
 // 错题反思：一天只记一次，避免靠数量刷分
