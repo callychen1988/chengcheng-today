@@ -4,6 +4,7 @@ const weeklyTemplate={0:[['17:50','18:30','到家 · 老人陪伴','家庭',fals
 const cloneTemplate=()=>JSON.parse(JSON.stringify(weeklyTemplate));
 const defaultData = {tasks:cloneTemplate(),days:{},custom:[],mistakes:[],history:[],homeworkWeeks:{},settings:{weekdayCare:'待确认',backupCare:'待确认',pickupNote:'',wakeTime:'07:00',sleepTime:'21:00'}};
 let data=JSON.parse(localStorage.getItem(STORE)||'null')||JSON.parse(JSON.stringify(defaultData));
+data.settings.workbenchMode=data.settings?.workbenchMode==='holiday'?'holiday':'school';
 data.history=data.history||[]; data.mistakes=data.mistakes||[];
 let captureSplit=null; data.english=data.english||{};
 // tasks = 固定周模板（按星期几）；days = 某一天（YYYY-MM-DD）的临时覆盖
@@ -16,6 +17,114 @@ Object.keys(data.tasks).forEach(k=>{data.tasks[k]=(data.tasks[k]||[]).map(normal
 const hasAnySchedule=()=>Object.values(data.tasks||{}).some(list=>Array.isArray(list)&&list.length);
 if(!hasAnySchedule()&&!data.settings.weekTemplateApplied){data.tasks=cloneTemplate();data.settings.weekTemplateApplied=true;localStorage.setItem(STORE,JSON.stringify(data))}
 const save=()=>localStorage.setItem(STORE,JSON.stringify(data));
+/* ===== 上学 / 假期 两套安排 =====
+ * data.tasks   = 上学固定周模板（按星期几循环）
+ * data.days    = 上学模式下某一天的临时覆盖
+ * data.holiday = 假期模式下按日期保存的安排：[开始, 结束, 内容, 类别, 完成, 时段]
+ * 假期只有要出门的课（钢琴 / 昂立语文 / 舞蹈 / 昂立英语）才带时间；类别「自由」是不用上勾、不计分的提示行。
+ */
+data.holiday=(data.holiday&&typeof data.holiday==='object')?data.holiday:{};
+const HOLIDAY_DEFAULT_START='2027-01-23',HOLIDAY_DEFAULT_END='2027-02-21';
+const isDateKey=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v==null?'':v));
+// 假期起止家长可改（寒假、暑假每年不一样），存在 data.settings.holidayStart / holidayEnd
+const holidayStart=()=>isDateKey(data.settings&&data.settings.holidayStart)?data.settings.holidayStart:HOLIDAY_DEFAULT_START;
+const holidayEnd=()=>isDateKey(data.settings&&data.settings.holidayEnd)?data.settings.holidayEnd:HOLIDAY_DEFAULT_END;
+const HOLIDAY_PERIODS=['出发前','寒托班','回家后','上午','下午','晚上','春节','其他'];
+// 紧凑写法：'时段:内容@开始-结束'，'|' 分隔同一天的几项，内容前加 '~' 表示只是提示、不用上勾
+const HOLIDAY_PLAN_SRC={
+  '2027-01-23':'上午:寒假作业|下午:寒假作业|晚上:~自由安排',
+  '2027-01-24':'上午:寒假作业|下午:完成寒假作业|下午:检查寒假作业|晚上:~自由安排',
+  '2027-01-25':'出发前:古诗词背诵|出发前:KET单词|寒托班:数学计算卷 1张|寒托班:四下语文阅读理解|寒托班:四下字词练习|寒托班:奥数预复习|回家后:Megawords 2本|回家后:英语趣配音 1个作品|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-01-26':'出发前:古诗词背诵|出发前:KET单词|寒托班:数学计算卷 1张|寒托班:语文仿写|寒托班:昂立作业|寒托班:奥数预复习|回家后:Megawords 2本|回家后:英语听力练习|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-01-27':'出发前:古诗词背诵|出发前:KET单词|寒托班:数学计算卷 1张|寒托班:四下语文阅读理解|寒托班:四下字词练习|寒托班:四下数学预习|回家后:Megawords 2本|回家后:英语趣配音 1个作品|晚上:泉灵语文|晚上:自由阅读',
+  '2027-01-28':'出发前:古诗词背诵|出发前:KET单词|寒托班:~请假去上钢琴课|下午:钢琴课@16:30|下午:数学计算卷 1张|下午:语文小练笔|下午:昂立作业|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-01-29':'出发前:古诗词背诵|出发前:KET单词|寒托班:数学计算卷 1张|寒托班:四下语文阅读理解|寒托班:四下字词练习|寒托班:数学错题整理|下午:舞蹈@16:00-18:00|晚上:Megawords 2本|晚上:英语趣配音 1个作品|晚上:自由阅读',
+  '2027-01-30':'上午:钢琴课@9:00|上午:户外运动|下午:数学错题重做|下午:四下数学预习|下午:作文《我的寒托班生活》|下午:KET单词|下午:Megawords 2本|晚上:泉灵语文|晚上:自由阅读',
+  '2027-01-31':'上午:古诗词复习|上午:KET单词复习|上午:修改作文|上午:钢琴练习|下午:昂立英语@15:00-18:00|晚上:自由阅读',
+  '2027-02-01':'上午:数学计算卷 1张|上午:四下语文阅读理解|上午:四下字词练习|上午:古诗词背诵|上午:奥数预复习|上午:KET单词|下午:Megawords 2本|下午:英语趣配音 1个作品|下午:钢琴练习|下午:户外运动|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-02-02':'上午:数学计算卷 1张|上午:语文仿写|上午:古诗词背诵|上午:昂立作业|上午:奥数预复习|下午:Megawords 2本|下午:KET单词|下午:英语听力练习|下午:钢琴练习|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-02-03':'上午:数学计算卷 1张|上午:四下语文阅读理解|上午:四下字词练习|上午:四下数学预习|上午:古诗词背诵|上午:KET单词|上午:Megawords 2本|下午:户外运动|晚上:泉灵语文|晚上:自由阅读',
+  '2027-02-04':'上午:数学计算卷 1张|上午:语文小练笔|上午:古诗词复习|上午:昂立作业|上午:奥数预复习|下午:Megawords 2本|下午:KET单词|下午:英语趣配音 1个作品|下午:钢琴练习|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-02-05':'春节:~和家人一起过年|春节:~体验年俗，走亲访友|春节:~想看书或运动时，自由安排',
+  '2027-02-06':'春节:~和家人一起过年|春节:~体验年俗，走亲访友|春节:~想看书或运动时，自由安排',
+  '2027-02-07':'春节:~和家人一起过年|春节:~体验年俗，走亲访友|春节:~想看书或运动时，自由安排',
+  '2027-02-08':'春节:~和家人一起过年|春节:~体验年俗，走亲访友|春节:~想看书或运动时，自由安排',
+  '2027-02-09':'春节:~和家人一起过年|春节:~体验年俗，走亲访友|春节:~想看书或运动时，自由安排',
+  '2027-02-10':'春节:~和家人一起过年|春节:~体验年俗，走亲访友|春节:~想看书或运动时，自由安排',
+  '2027-02-11':'春节:~和家人一起过年|春节:~体验年俗，走亲访友|春节:~想看书或运动时，自由安排',
+  '2027-02-12':'上午:数学计算卷 1张|上午:古诗词复习|上午:KET单词复习|上午:Megawords 2本|下午:昂立语文@13:30-15:30|下午:舞蹈@16:00-18:00|晚上:自由阅读',
+  '2027-02-13':'上午:数学计算错题重做|上午:四下数学预习|上午:奥数预复习|上午:古诗词背诵|上午:KET单词|上午:Megawords 2本|下午:昂立语文@13:30-15:30|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-02-14':'上午:古诗词复习|上午:KET单词复习|上午:英语趣配音 1个作品|下午:昂立语文@13:30-15:30|下午:昂立英语（待调课）|晚上:自由阅读',
+  '2027-02-15':'上午:数学计算卷 1张|上午:四下字词练习|上午:古诗词背诵|上午:奥数预复习|上午:KET单词|上午:Megawords 2本|下午:昂立语文@13:30-15:30|下午:户外运动|晚上:钢琴练习|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-02-16':'上午:数学计算卷 1张|上午:古诗词背诵|上午:奥数预复习|上午:昂立作业|上午:KET单词|上午:Megawords 2本|下午:昂立语文@13:30-15:30|下午:英语听力练习|下午:钢琴练习|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-02-17':'上午:数学计算卷 1张|上午:四下数学预习|上午:四下字词练习|上午:古诗词背诵|上午:奥数预复习|上午:KET单词|上午:Megawords 2本|下午:昂立语文@13:30-15:30|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-02-18':'上午:数学计算卷 1张|上午:古诗词背诵|上午:奥数预复习|上午:昂立作业|上午:KET单词|上午:Megawords 2本|下午:昂立语文@13:30-15:30|下午:钢琴课@16:30|下午:英语趣配音 1个作品|晚上:爸爸奥数|晚上:自由阅读',
+  '2027-02-19':'上午:数学计算卷 1张|上午:四下字词练习|上午:古诗词背诵|上午:KET单词|上午:Megawords 2本|下午:昂立语文@13:30-15:30|下午:舞蹈@16:00-18:00|晚上:自由阅读',
+  '2027-02-20':'上午:钢琴课@9:00|上午:户外运动|下午:昂立语文@13:30-15:30|下午:数学错题重做|下午:四下数学预习|下午:奥数预复习|下午:KET单词|下午:Megawords 2本|晚上:爸爸奥数|晚上:古诗词复习|晚上:自由阅读',
+  '2027-02-21':'上午:寒假作业最后检查|上午:整理新学期学习用品|上午:整理书包和书桌|上午:KET单词复习|下午:昂立语文@13:30-15:30|下午:昂立英语（待调课）|晚上:准备明天的衣物|晚上:自由阅读|晚上:早点休息'
+};
+function holidayFromSeg(seg){
+  const cut=String(seg).indexOf(':');
+  if(cut<0)return null;
+  const period=seg.slice(0,cut).trim();
+  let body=seg.slice(cut+1).trim(),note=false;
+  if(body.charAt(0)==='~'){note=true;body=body.slice(1)}
+  let time='',end='';
+  const at=body.lastIndexOf('@');
+  if(at>=0){
+    const m=body.slice(at+1).trim().match(/^(\d{1,2}:\d{2})(?:\s*[-\u2014~]\s*(\d{1,2}:\d{2}))?$/);
+    if(m){time=m[1];end=m[2]||'';body=body.slice(0,at).trim()}
+  }
+  return [time,end,body,note?'自由':'',false,period||'其他'];
+}
+// 示例计划只保留「第 1 天…第 30 天」的样子，落库时按当前起止日期平移，
+// 所以换年份只改起止就能铺到新区间（春节这类按农历的特殊日子仍建议家长自己微调）。
+const HOLIDAY_PLAN_DAYS=Object.keys(HOLIDAY_PLAN_SRC).sort().map(k=>HOLIDAY_PLAN_SRC[k]);
+const keyOfBare=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const parseKeyBare=k=>{const p=String(k||'').split('-').map(Number);return (p.length===3&&p[0]&&p[1]&&p[2]&&p[1]<=12&&p[2]<=31)?new Date(p[0],p[1]-1,p[2]):null};
+function buildHolidayPlan(start,end){
+  const out={},first=parseKeyBare(start||holidayStart()),last=parseKeyBare(end||holidayEnd());
+  if(!first||!last||last<first)return out;
+  let i=0;
+  for(let d=new Date(first);d<=last;d.setDate(d.getDate()+1),i++){
+    const src=HOLIDAY_PLAN_DAYS[i];
+    if(src==null)break; // 示例铺完了，后面的日子留给家长自己排
+    out[keyOfBare(d)]=String(src).split('|').map(holidayFromSeg).filter(Boolean);
+  }
+  return out;
+}
+const isHolidayMode=()=>data.settings?.workbenchMode==='holiday';
+const inHolidayRange=key=>!!key&&key>=holidayStart()&&key<=holidayEnd();
+const holidayFor=key=>Array.isArray(data.holiday[key])?data.holiday[key]:[];
+function ensureHoliday(key){if(!Array.isArray(data.holiday[key]))data.holiday[key]=[];return data.holiday[key]}
+const tasksForMode=key=>isHolidayMode()?holidayFor(key):tasksFor(key);
+const ensureDayMode=key=>isHolidayMode()?ensureHoliday(key):ensureDay(key);
+const CHECK_SVG="<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 12.6 9.7 17.2 19 7.8'/></svg>";
+if(!Object.keys(data.holiday).length&&!data.settings.holidayPlanSeeded){data.holiday=buildHolidayPlan();data.settings.holidayPlanSeeded=true;save()}
+function focusHolidayWeek(){
+  const anchor=inHolidayRange(todayKey())?todayKey():holidayStart();
+  const base=new Date(today.getFullYear(),today.getMonth(),today.getDate()-day);
+  weekOffset=Math.floor(Math.round((parseKey(anchor)-base)/86400000)/7);
+  weekEdit=false;keepWeekEdit=false;
+}
+function setWorkbenchMode(mode){
+  const next=mode==='holiday'?'holiday':'school',cur=data.settings.workbenchMode||'school';
+  data.settings.workbenchMode=next;save();
+  if(next==='holiday')focusHolidayWeek();
+  else{weekOffset=0;weekEdit=false;keepWeekEdit=false}
+  renderWorkbenchMode();renderToday();renderWeek();
+  if(typeof renderPoints==='function')renderPoints();
+  if(typeof setSchedTab==='function')setSchedTab(next);
+  if(cur!==next)toast(next==='holiday'?'换成假期模式了':'换回上学模式了');
+}
+function renderWorkbenchMode(){
+  const mode=data.settings.workbenchMode||'school',holiday=mode==='holiday';
+  document.querySelectorAll('.mode-toggle [data-mode]').forEach(button=>{const active=button.dataset.mode===mode;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active))});
+  document.body.dataset.workbenchMode=mode;
+  const heading=document.querySelector('#todayScheduleView .panel-heading h2');if(heading)heading.textContent=holiday?'假期要做什么':'今天要做什么';
+  const kicker=document.querySelector('#todayScheduleView .section-kicker');if(kicker)kicker.textContent=holiday?'HOLIDAY / 假期':'NOW / 今日';
+}
+document.querySelectorAll('.mode-toggle [data-mode]').forEach(button=>button.addEventListener('click',()=>setWorkbenchMode(button.dataset.mode)));
 function toast(message){let el=document.getElementById('ccToast');if(!el){el=document.createElement('div');el.id='ccToast';el.className='cc-toast';document.body.appendChild(el)}el.textContent=message;el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),1900)}
 let today=new Date(); let day=(today.getDay()+6)%7; const cnDays=['周一','周二','周三','周四','周五','周六','周日'];
 const pad2=n=>String(n).padStart(2,'0');
@@ -101,15 +210,75 @@ const templateFor=key=>(data.tasks[weekdayOf(parseKey(key))]||[]).map(t=>[t[0],t
 const tasksFor=key=>Array.isArray(data.days[key])?data.days[key]:templateFor(key);
 const hasOverride=key=>Array.isArray(data.days[key]);
 function ensureDay(key){if(!Array.isArray(data.days[key]))data.days[key]=templateFor(key);return data.days[key]}
-const todayTasks=()=>tasksFor(todayKey());
+const todayTasks=()=>isHolidayMode()?holidayFor(todayKey()):tasksFor(todayKey());
 // 老版本里"自己的事"只存了一份、会跨天残留，迁移到今天这一天的安排里
 if(data.custom.length){const list=ensureDay(todayKey());data.custom.forEach(c=>list.push([c.start||c.time||'',c.end||'',c.title,c.tag||'自己的事',!!c.done]));data.custom=[];save()}
 document.getElementById('todayLabel').textContent=`今天 · ${today.getMonth()+1}月${today.getDate()}日 ${cnDays[day]}`;
-function syncHistory(){const list=todayTasks(),completed=list.filter(t=>t[4]),old=data.history.find(x=>x.date===todayKey()),record={date:todayKey(),label:`${today.getMonth()+1}月${today.getDate()}日 · ${cnDays[day]}`,completed:completed.length,total:list.length,items:completed.map(t=>t[2]),note:old?.note||''};if(old)Object.assign(old,record);else data.history.unshift(record);data.history=data.history.slice(0,30);save()}
+function syncHistory(){const list=todayTasks().filter(t=>t[3]!=='自由'),completed=list.filter(t=>t[4]),old=data.history.find(x=>x.date===todayKey()),record={date:todayKey(),label:`${today.getMonth()+1}月${today.getDate()}日 · ${cnDays[day]}`,completed:completed.length,total:list.length,items:completed.map(t=>t[2]),note:old?.note||''};if(old)Object.assign(old,record);else data.history.unshift(record);data.history=data.history.slice(0,30);save()}
 const taskSig=list=>JSON.stringify((list||[]).map(t=>[t[0],t[1],t[2],t[3]]));
 const hasContentOverride=key=>Array.isArray(data.days[key])&&taskSig(data.days[key])!==taskSig(templateFor(key));
-function updateTodayAdjust(){const restore=document.getElementById('restoreToday');if(!restore)return;restore.classList.toggle('hidden',!hasContentOverride(todayKey()))}
-function renderToday(){const key=todayKey(),list=tasksFor(key),el=document.getElementById('todayTasks'),line=dailyLine();const todayLabelEl=document.getElementById('todayLabel');if(todayLabelEl)todayLabelEl.textContent=`今天 · ${today.getMonth()+1}月${today.getDate()}日 ${cnDays[day]}`;const lineEl=document.getElementById('dayLine');if(lineEl)lineEl.textContent=line[0];el.innerHTML=list.length?list.map((t,i)=>`<div class="task-item ${t[4]?'done':''}"><button class="check" data-task="${i}" aria-label="${t[4]?'取消完成':'标记完成'}：${t[2]}">${t[4]?"<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 12.6 9.7 17.2 19 7.8'/></svg>":''}</button><span class="task-time">${timeLabel(t)}</span><span class="task-title">${t[2]}</span><span class="tag ${t[3]==='英语'?'green':''}">${t[3]}</span></div>`).join(''):'<div class="empty-state">今天没有安排，去玩一会儿吧。</div>';el.classList.toggle('is-scrollable',el.scrollHeight>el.clientHeight+2);el.querySelectorAll('[data-task]').forEach(btn=>btn.onclick=()=>{const live=ensureDay(key),i=Number(btn.dataset.task);if(!live[i])return;live[i][4]=!live[i][4];syncTaskPoints(key,live[i]);save();renderToday();renderWeek()});const next=list.find(t=>!t[4]);document.getElementById('nextEvent').innerHTML=next?`<div class="next-time">${timeLabel(next)}</div><div class="next-title">${next[2]}</div><div class="next-sub">${next[3]} · 做完就休息</div>`:'<div class="next-time">完成啦</div><div class="next-title">今天的安排都做好了</div><div class="next-sub">可以放心去玩或阅读</div>';const done=list.filter(t=>t[4]).length;const progress=document.getElementById('taskProgress');if(progress)progress.textContent=list.length?`${done} / ${list.length} 已完成`:'今天没有任务';document.getElementById('dayMood').innerHTML=`<span class="en">${line[1]}</span>${done?`<span class="hero-done">${done} / ${list.length} done</span>`:''}`;updateTodayAdjust();syncHistory()}
+function updateTodayAdjust(){const restore=document.getElementById('restoreToday');if(!restore)return;restore.classList.toggle('hidden',isHolidayMode()||!hasContentOverride(todayKey()))}
+function holidayGroups(list){
+  const groups=[];
+  list.forEach((t,i)=>{const p=t[5]||'其他';let g=groups[groups.length-1];if(!g||g.period!==p){g={period:p,rows:[]};groups.push(g)}g.rows.push([t,i])});
+  return groups;
+}
+function holidayListHtml(list){
+  if(!list.length)return '';
+  return holidayGroups(list).map(g=>`<div class="holiday-group"><div class="holiday-group-head"><span>${g.period}</span><i></i></div>${g.rows.map(([t,i])=>{
+    if(t[3]==='自由')return `<div class="task-item holiday note"><span class="holiday-note">${t[2]}</span></div>`;
+    const time=t[0]?(t[1]?`${t[0]}\u2014${t[1]}`:t[0]):'';
+    return `<div class="task-item holiday ${t[4]?'done':''}"><button class="check" data-task="${i}" aria-label="${t[4]?'取消完成':'标记完成'}：${t[2]}">${t[4]?CHECK_SVG:''}</button><span class="task-title">${t[2]}</span>${time?`<span class="holiday-time">${time}</span>`:''}</div>`;
+  }).join('')}</div>`).join('');
+}
+function daysToHoliday(){return Math.max(0,Math.round((parseKey(holidayStart())-parseKey(todayKey()))/86400000))}
+function goHolidayWeek(){jumpToWeek(inHolidayRange(todayKey())?todayKey():holidayStart())}
+// 不在假期区间时给一句准话：还没开始 / 已经结束 / 这一天没排
+function holidayEmptyText(key){
+  const s=parseKey(holidayStart()),e=parseKey(holidayEnd()),now=parseKey(key||todayKey());
+  const fmt=d=>`${d.getMonth()+1}月${d.getDate()}日（${cnDays[weekdayOf(d)]}）`;
+  if(now<s)return `假期从${fmt(s)}开始，还有 ${Math.round((s-now)/86400000)} 天。`;
+  if(now>e)return `这次假期到${fmt(e)}就结束了。`;
+  return '这一天还没有安排。';
+}
+function renderToday(){
+  const key=todayKey(),holiday=isHolidayMode(),list=holiday?holidayFor(key):tasksFor(key),el=document.getElementById('todayTasks'),line=dailyLine();
+  const scored=holiday?list.filter(t=>t[3]!=='自由'):list;
+  const dateText=`${today.getMonth()+1}月${today.getDate()}日 ${cnDays[day]}`;
+  const todayLabelEl=document.getElementById('todayLabel');
+  if(todayLabelEl){
+    let eyebrow=`今天 · ${dateText}`;
+    if(holiday){const n=inHolidayRange(key)?Math.round((parseKey(key)-parseKey(holidayStart()))/86400000)+1:0;eyebrow=n?`假期第 ${n} 天 · ${dateText}`:`假期 · ${dateText}`}
+    todayLabelEl.textContent=eyebrow;
+  }
+  const lineEl=document.getElementById('dayLine');if(lineEl)lineEl.textContent=line[0];
+  if(holiday){
+    el.innerHTML=holidayListHtml(list)||`<div class="empty-state holiday-empty"><p>${holidayEmptyText(key)}</p><button class="text-btn holiday-jump" type="button">去看看假期安排 ›</button></div>`;
+    const jump=el.querySelector('.holiday-jump');if(jump)jump.onclick=()=>{goHolidayWeek();showView('week')};
+  }else{
+    el.innerHTML=list.length?list.map((t,i)=>`<div class="task-item ${t[4]?'done':''}"><button class="check" data-task="${i}" aria-label="${t[4]?'取消完成':'标记完成'}：${t[2]}">${t[4]?CHECK_SVG:''}</button><span class="task-time">${timeLabel(t)}</span><span class="task-title">${t[2]}</span><span class="tag ${t[3]==='英语'?'green':''}">${t[3]}</span></div>`).join(''):'<div class="empty-state">今天没有安排，去玩一会儿吧。</div>';
+  }
+  el.classList.toggle('is-scrollable',el.scrollHeight>el.clientHeight+2);
+  el.querySelectorAll('[data-task]').forEach(btn=>btn.onclick=()=>{const live=ensureDayMode(key),i=Number(btn.dataset.task);if(!live[i])return;live[i][4]=!live[i][4];syncTaskPoints(key,live[i]);save();renderToday();renderWeek()});
+  const next=scored.find(t=>!t[4]),nextHost=document.getElementById('nextEvent');
+  if(nextHost){
+    if(next){
+      nextHost.innerHTML=holiday
+        ?`<div class="next-time${next[0]?'':' is-word'}">${next[0]?timeLabel(next):(next[5]||'接下来')}</div><div class="next-title">${next[2]}</div><div class="next-sub">${next[0]?timeLabel(next)+' · ':''}做完就休息</div>`
+        :`<div class="next-time">${timeLabel(next)}</div><div class="next-title">${next[2]}</div><div class="next-sub">${next[3]} · 做完就休息</div>`;
+    }else if(holiday&&!scored.length){
+      nextHost.innerHTML='<div class="next-time is-word">过节</div><div class="next-title">这几天不用打卡</div><div class="next-sub">和家人一起，想做什么就做什么</div>';
+    }else{
+      nextHost.innerHTML='<div class="next-time">完成啦</div><div class="next-title">今天的安排都做好了</div><div class="next-sub">可以放心去玩或阅读</div>';
+    }
+  }
+  const done=scored.filter(t=>t[4]).length;
+  const progress=document.getElementById('taskProgress');
+  if(progress)progress.textContent=scored.length?`${done} / ${scored.length} 已完成`:(holiday?'假期不用打卡':'今天没有任务');
+  const mood=document.getElementById('dayMood');
+  if(mood)mood.innerHTML=`<span class="en">${line[1]}</span>${done?`<span class="hero-done">${done} / ${scored.length} done</span>`:''}`;
+  updateTodayAdjust();syncHistory();
+}
 let weekOffset=0,weekEdit=false,keepWeekEdit=false;
 const weekStart=()=>{const b=new Date(today);b.setDate(today.getDate()-day+weekOffset*7);return b};
 function weekKeys(){const b=weekStart(),out=[];for(let i=0;i<7;i++){const d=new Date(b);d.setDate(b.getDate()+i);out.push(keyOf(d))}return out}
@@ -170,7 +339,21 @@ function homeworkBlocksHtml(week,i){
 }
 function homeworkStats(week,i){const s=homeworkParse(week,i);return {tasks:s.total,done:s.done}}
 function renderHomework(editable=false){const week=homeworkForWeek(),targetId=editable?'homeworkSettingsCards':'homeworkCards',cards=document.getElementById(targetId);if(!cards)return;cards.innerHTML=homeworkTypes.map((type,i)=>editable?`<article class="homework-card"><div class="homework-card-head"><span class="homework-emoji">${type[2]}</span><div><h3>${type[0]}</h3><p>${type[1]}</p></div></div><textarea data-homework-text="${i}" maxlength="300" placeholder="家长把本周作业写在这里…"></textarea><div class="hw-count" data-hw-count="${i}">写完后会自动拆成可勾选的任务</div><label class="homework-upload">＋ 上传本周资料<input type="file" data-homework-file="${i}" accept="image/*,.pdf,.doc,.docx,.txt" /></label><div class="homework-file" data-homework-name="${i}">${week[i]?.fileName||'还没有附件'}</div></article>`:`<article class="homework-card homework-card-readonly"><div class="homework-card-head"><span class="homework-emoji">${type[2]}</span><div><h3>${type[0]}</h3><p>${type[1]}</p></div></div><div class="hw-blocks">${homeworkBlocksHtml(week,i)}</div><div class="homework-file" data-homework-name="${i}">${week[i]?.fileName?`已上传：${week[i].fileName}`:'本周还没有资料'}</div></article>`).join('');if(editable){cards.querySelectorAll('[data-homework-text]').forEach(input=>{const idx=Number(input.dataset.homeworkText);const refreshCount=()=>{const badge=cards.querySelector('[data-hw-count="'+idx+'"]');if(!badge)return;const st=homeworkStats(week,idx);badge.textContent=st.tasks?'已识别 '+st.tasks+' 条任务，孩子端可以直接点':'写完后会自动拆成可勾选的任务'};input.value=week[idx]?.text||'';refreshCount();input.oninput=()=>{week[idx]={...(week[idx]||{}),text:input.value};save();refreshCount()}});cards.querySelectorAll('[data-homework-file]').forEach(input=>input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{const i=Number(input.dataset.homeworkFile),fileId=await putMedia(file);week[i]={...(week[i]||{}),fileId,fileName:file.name};save();renderHomework(true);renderHomework(false)}catch(error){alert('附件暂时没有保存成功，请稍后重试')}})}else cards.querySelectorAll('[data-hw-type]').forEach(btn=>{btn.onclick=()=>{const i=Number(btn.dataset.hwType),h=btn.dataset.hwHash,item=week[i]||(week[i]={});item.done=item.done||{};if(item.done[h])delete item.done[h];else item.done[h]=true;syncHomeworkPoints(i,h,!!item.done[h],btn);save();renderHomework(false)}});const attachmentCount=homeworkTypes.filter((_,i)=>week[i]?.fileName).length;const status=document.getElementById(editable?'homeworkSettingsStatus':'homeworkStatus');if(status)status.textContent=attachmentCount?`本周已上传 ${attachmentCount} 份资料`:'本周还没有上传附件'}
-function renderWeek(){const base=weekStart(),end=new Date(base);end.setDate(base.getDate()+6);const range=document.getElementById('weekRange');if(!range)return;range.textContent=`${weekOffset===0?'本周 · ':weekOffset===1?'下周 · ':weekOffset===-1?'上周 · ':''}${base.getMonth()+1}月${base.getDate()}日—${end.getMonth()+1}月${end.getDate()}`;const cards=document.getElementById('weekCards');cards.classList.toggle('editing',weekEdit);const keys=weekKeys();cards.innerHTML=keys.map((k,i)=>{const d=parseKey(k),list=tasksFor(k),ov=hasOverride(k),isToday=k===todayKey();const dayPts=pointsOn(k);const head=`<div class="day-card-top"><div><div class="day-name">${cnDays[i]}</div><div class="day-number">${d.getDate()}</div></div>${dayPts?`<span class="day-pts">+${dayPts}</span>`:''}</div>`;if(weekEdit){const rows=list.length?list.map((t,j)=>`<div class="day-edit-row"><input class="row-time" value="${escapeAttr(t[0])}" data-day-key="${k}" data-row="${j}" data-field="0" placeholder="17:50" aria-label="开始时间"><input class="row-end" value="${escapeAttr(t[1])}" data-day-key="${k}" data-row="${j}" data-field="1" placeholder="结束时间" aria-label="结束时间"><input class="row-title" value="${escapeAttr(t[2])}" data-day-key="${k}" data-row="${j}" data-field="2" placeholder="安排内容" aria-label="安排内容"><input class="row-tag" value="${escapeAttr(t[3])}" data-day-key="${k}" data-row="${j}" data-field="3" placeholder="类别" aria-label="类别"><button class="delete-day-task" data-del-key="${k}" data-row="${j}" aria-label="删除这一项">×</button></div>`).join(''):'<div class="schedule-empty">这一天还没有安排</div>';return `<div class="day-card ${isToday?'today':''} ${ov?'adjusted':''}" data-day-card="${k}">${head}${rows}<div class="day-edit-actions"><button class="mini-btn" data-add-key="${k}">＋ 加一项</button>${ov?`<button class="mini-btn ghost" data-restore-key="${k}">恢复固定</button>`:''}</div></div>`}const items=list.length?list.map(t=>`<div class="day-item"><strong>${timeLabel(t)} · ${t[3]}</strong>${t[2]}</div>`).join(''):'<div class="day-item empty">没有安排</div>';return `<div class="day-card ${isToday?'today':''} ${ov?'adjusted':''}" data-day-card="${k}">${head}${items}</div>`}).join('');bindWeekEditor(cards);const backBtn=document.getElementById('backThisWeek');if(backBtn)backBtn.classList.toggle('hidden',weekOffset===0);const restoreBtn=document.getElementById('restoreWeek');if(restoreBtn)restoreBtn.classList.toggle('hidden',!keys.some(hasContentOverride))}updateTodayAdjust()
+function renderWeek(){const base=weekStart(),end=new Date(base);end.setDate(base.getDate()+6);const range=document.getElementById('weekRange');if(!range)return;range.textContent=`${isHolidayMode()?'假期 · ':(weekOffset===0?'本周 · ':weekOffset===1?'下周 · ':weekOffset===-1?'上周 · ':'')}${base.getMonth()+1}月${base.getDate()}日—${end.getMonth()+1}月${end.getDate()}日`;const cards=document.getElementById('weekCards');const holiday=isHolidayMode();cards.classList.toggle('editing',weekEdit&&!holiday);cards.classList.toggle('holiday',holiday);const keys=weekKeys();
+  if(holiday){
+    cards.innerHTML=keys.map((k,i)=>{
+      const d=parseKey(k),list=holidayFor(k),dayPts=pointsOn(k),isToday=k===todayKey();
+      const head=`<div class="day-card-top"><div><div class="day-name">${cnDays[i]}</div><div class="day-number">${d.getDate()}</div></div>${dayPts?`<span class="day-pts">+${dayPts}</span>`:''}</div>`;
+      let body='';
+      if(!list.length){body=`<div class="day-item empty">${inHolidayRange(k)?'这一天没有安排':'不在假期'}</div>`}
+      else{let last=null;body=list.map(t=>{const p=t[5]||'其他';const seg=p!==last?`<div class="day-period">${p}</div>`:'';last=p;const time=t[0]?`<strong>${t[0]}${t[1]?'—'+t[1]:''}</strong> `:'';return `${seg}<div class="day-item${t[4]?' done':''}${t[3]==='自由'?' note':''}">${time}${t[2]}</div>`}).join('')}
+      return `<div class="day-card ${isToday?'today':''}" data-day-card="${k}">${head}${body}</div>`;
+    }).join('');
+    const hb=document.getElementById('backThisWeek');if(hb)hb.classList.toggle('hidden',weekOffset===0);
+    const hr=document.getElementById('restoreWeek');if(hr)hr.classList.add('hidden');
+    updateTodayAdjust();return;
+  }
+  cards.innerHTML=keys.map((k,i)=>{const d=parseKey(k),list=tasksFor(k),ov=hasOverride(k),isToday=k===todayKey();const dayPts=pointsOn(k);const head=`<div class="day-card-top"><div><div class="day-name">${cnDays[i]}</div><div class="day-number">${d.getDate()}</div></div>${dayPts?`<span class="day-pts">+${dayPts}</span>`:''}</div>`;if(weekEdit){const rows=list.length?list.map((t,j)=>`<div class="day-edit-row"><input class="row-time" value="${escapeAttr(t[0])}" data-day-key="${k}" data-row="${j}" data-field="0" placeholder="17:50" aria-label="开始时间"><input class="row-end" value="${escapeAttr(t[1])}" data-day-key="${k}" data-row="${j}" data-field="1" placeholder="结束时间" aria-label="结束时间"><input class="row-title" value="${escapeAttr(t[2])}" data-day-key="${k}" data-row="${j}" data-field="2" placeholder="安排内容" aria-label="安排内容"><input class="row-tag" value="${escapeAttr(t[3])}" data-day-key="${k}" data-row="${j}" data-field="3" placeholder="类别" aria-label="类别"><button class="delete-day-task" data-del-key="${k}" data-row="${j}" aria-label="删除这一项">×</button></div>`).join(''):'<div class="schedule-empty">这一天还没有安排</div>';return `<div class="day-card ${isToday?'today':''} ${ov?'adjusted':''}" data-day-card="${k}">${head}${rows}<div class="day-edit-actions"><button class="mini-btn" data-add-key="${k}">＋ 加一项</button>${ov?`<button class="mini-btn ghost" data-restore-key="${k}">恢复固定</button>`:''}</div></div>`}const items=list.length?list.map(t=>`<div class="day-item"><strong>${timeLabel(t)} · ${t[3]}</strong>${t[2]}</div>`).join(''):'<div class="day-item empty">没有安排</div>';return `<div class="day-card ${isToday?'today':''} ${ov?'adjusted':''}" data-day-card="${k}">${head}${items}</div>`}).join('');bindWeekEditor(cards);const backBtn=document.getElementById('backThisWeek');if(backBtn)backBtn.classList.toggle('hidden',weekOffset===0);const restoreBtn=document.getElementById('restoreWeek');if(restoreBtn)restoreBtn.classList.toggle('hidden',!keys.some(hasContentOverride))}updateTodayAdjust()
 function focusDayCard(key){const card=document.querySelector(`[data-day-card="${key}"]`);if(!card)return;card.scrollIntoView({behavior:'smooth',block:'center'});card.classList.add('flash');setTimeout(()=>card.classList.remove('flash'),2200)}
 function restoreWeekOverrides(){const keys=weekKeys().filter(hasOverride);if(!keys.length)return;if(!confirm('这一周的临时调整会全部取消，回到固定模板。确定吗？'))return;keys.forEach(k=>{delete data.days[k]});save();renderWeek();renderToday();toast('已回到固定模板')}
 function restoreTodayOverride(){const key=todayKey();if(!hasOverride(key))return;delete data.days[key];save();renderWeek();renderToday();toast('今天已回到固定模板')}
@@ -196,7 +379,7 @@ function updateDayEventHint(){
   const hint=document.getElementById('dayEventHint');if(!hint)return;
   const dateEl=document.getElementById('dayEventDate'),v=dateEl&&dateEl.value;
   if(!v){hint.textContent='先选一天，再看这一天已经有什么。';return}
-  const d=parseKey(v),n=tasksFor(v).length;
+  const d=parseKey(v),n=tasksForMode(v).length;
   hint.textContent=`${d.getMonth()+1}月${d.getDate()}日（${cnDays[weekdayOf(d)]}）现在有 ${n} 项安排；记进去会按时间自动排好，不动原来的。`;
 }
 function saveDayEvent(){
@@ -207,9 +390,10 @@ function saveDayEvent(){
   let start=((startEl&&startEl.value)||'').trim(),end=((endEl&&endEl.value)||'').trim();
   if(start&&end&&end<start)end='';
   const tag=((tagEl&&tagEl.value)||'').trim()||'活动';
-  const list=ensureDay(key);
-  list.push([start,end,title,tag,false]);
-  list.sort((a,b)=>{const x=a[0]||'99:99',y=b[0]||'99:99';return x<y?-1:x>y?1:0});
+  const holiday=isHolidayMode()&&inHolidayRange(key);
+  const list=holiday?ensureHoliday(key):ensureDay(key);
+  if(holiday){list.push([start,end,title,tag,false,'其他'])}
+  else{list.push([start,end,title,tag,false]);list.sort((a,b)=>{const x=a[0]||'99:99',y=b[0]||'99:99';return x<y?-1:x>y?1:0})}
   const wk=dayWeekOffset(key);
   if(wk!==weekOffset){weekOffset=wk;weekEdit=false;keepWeekEdit=false}
   save();
@@ -257,12 +441,12 @@ function renderGrowth(){
   if(noteEl&&document.activeElement!==noteEl)noteEl.value=data.history.find(x=>x.date===todayKey())?.note||'';
   renderGrowthLedger();
 }
-function showView(name){document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));if(name==='today'){['todayView','todayScheduleView','todayQuickNav'].forEach(id=>document.getElementById(id)?.classList.remove('hidden'));renderToday()}else document.getElementById(name+'View').classList.remove('hidden');document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='week'){if(!keepWeekEdit)weekEdit=false;keepWeekEdit=false;renderWeek()}if(name==='chinese'){}if(name==='homework')renderHomework(false);if(name==='family'){ensureHomeworkSettings();renderHomework(true)}if(name==='english')renderEnglish();if(name==='mistakes')renderMistakes();if(name==='growth')renderGrowth();if(name==='points')renderPoints()}
+function showView(name){document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));if(name==='today'){['todayView','todayScheduleView','todayQuickNav'].forEach(id=>document.getElementById(id)?.classList.remove('hidden'));renderToday()}else document.getElementById(name+'View').classList.remove('hidden');document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===name));if(name==='week'){if(!keepWeekEdit)weekEdit=false;keepWeekEdit=false;renderWeek()}if(name==='chinese'){}if(name==='homework')renderHomework(false);if(name==='family'){ensureHomeworkSettings();renderHomework(true);setSchedTab(schedTab)}if(name==='english')renderEnglish();if(name==='mistakes')renderMistakes();if(name==='growth')renderGrowth();if(name==='points')renderPoints()}
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{const v=b.dataset.view;if(v==='family'){enterFamily();return}parentUnlocked=false;showView(v)});
-document.getElementById('addTask').onclick=()=>{const input=document.getElementById('newTask');if(!input.value.trim())return;ensureDay(todayKey()).push(['','',input.value.trim(),'自己的事',false]);input.value='';save();renderToday()};document.getElementById('newTask').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('addTask').click()});document.getElementById('clearDone').onclick=()=>{const list=ensureDay(todayKey());list.forEach(t=>t[4]=false);data.custom=data.custom.filter(t=>!t.done);syncHistory();renderToday()};
+document.getElementById('addTask').onclick=()=>{const input=document.getElementById('newTask'),v=(input.value||'').trim();if(!v)return;if(isHolidayMode())ensureHoliday(todayKey()).push(['','',v,'自己的事',false,'其他']);else ensureDay(todayKey()).push(['','',v,'自己的事',false]);input.value='';save();renderToday()};document.getElementById('newTask').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('addTask').click()});document.getElementById('clearDone').onclick=()=>{const list=ensureDayMode(todayKey());list.forEach(t=>t[4]=false);data.custom=data.custom.filter(t=>!t.done);syncHistory();renderToday()};
 document.getElementById('addMistake').onclick=()=>document.getElementById('mistakeModal').classList.remove('hidden');document.querySelector('[data-close="mistakeModal"]').onclick=()=>document.getElementById('mistakeModal').classList.add('hidden');document.getElementById('saveMistake').onclick=()=>{const subject=document.getElementById('mistakeSubject').value.trim()||'待整理',text=document.getElementById('mistakeText').value.trim()||'还没写下错因';data.mistakes.unshift({id:`mistake-${Date.now()}`,subject,text,date:'刚刚'});save();awardReviewPoints();document.getElementById('mistakeModal').classList.add('hidden');document.getElementById('mistakeSubject').value='';document.getElementById('mistakeText').value='';renderMistakes()};
-function loadSettings(){const g=id=>document.getElementById(id);const w=g('weekdayCare'),b=g('backupCare'),p=g('pickupNote');if(w)w.value=data.settings.weekdayCare||'待确认';if(b)b.value=data.settings.backupCare||'待确认';if(p)p.value=data.settings.pickupNote||'';const wk=g('wakeTime'),sl=g('sleepTime');if(wk)wk.value=data.settings.wakeTime||'07:00';if(sl)sl.value=data.settings.sleepTime||'21:00'}document.getElementById('saveGrowthNote').onclick=()=>{let record=data.history.find(x=>x.date===todayKey());if(!record){syncHistory();record=data.history.find(x=>x.date===todayKey())}record.note=document.getElementById('growthNote').value.trim();save();renderGrowth()};document.getElementById('saveHomework').onclick=()=>{save();const status=document.getElementById('homeworkStatus');if(status)status.textContent='本周作业已保存';};document.getElementById('openSettings').onclick=()=>enterFamily();
-renderToday();loadSettings();ensureHomeworkSettings();renderHomework(false);document.querySelector('#homeworkView .homework-footer')?.remove();const familyNav=document.querySelector('.bottom-nav button[data-view="family"]');if(familyNav)familyNav.innerHTML='<span aria-hidden="true">♡</span>设置';const familyView=document.getElementById('familyView');if(familyView){familyView.querySelector('.section-kicker').textContent='SETTINGS / 设置';familyView.querySelector('h2').textContent='家长设置'}
+function loadSettings(){const g=id=>document.getElementById(id);const w=g('weekdayCare'),b=g('backupCare'),p=g('pickupNote');if(w)w.value=data.settings.weekdayCare||'待确认';if(b)b.value=data.settings.backupCare||'待确认';if(p)p.value=data.settings.pickupNote||'';const wk=g('wakeTime'),sl=g('sleepTime');if(wk)wk.value=data.settings.wakeTime||'07:00';if(sl)sl.value=data.settings.sleepTime||'21:00'}document.getElementById('saveGrowthNote').onclick=()=>{let record=data.history.find(x=>x.date===todayKey());if(!record){syncHistory();record=data.history.find(x=>x.date===todayKey())}record.note=document.getElementById('growthNote').value.trim();save();renderGrowth()};document.getElementById('saveHomework').onclick=()=>{save();const status=document.getElementById('homeworkStatus');if(status)status.textContent='本周作业已保存';};const openSettingsBtn=document.getElementById('openSettings');if(openSettingsBtn)openSettingsBtn.onclick=()=>enterFamily();
+renderToday();renderWorkbenchMode();loadSettings();ensureHomeworkSettings();renderHomework(false);document.querySelector('#homeworkView .homework-footer')?.remove();const familyNav=document.querySelector('.bottom-nav button[data-view="family"]');if(familyNav)familyNav.innerHTML='<span aria-hidden="true">♡</span>设置';const familyView=document.getElementById('familyView');if(familyView){familyView.querySelector('.section-kicker').textContent='SETTINGS / 设置';familyView.querySelector('h2').textContent='家长设置'}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDateIfChanged()});window.addEventListener('focus',refreshDateIfChanged);window.addEventListener('pageshow',refreshDateIfChanged);setInterval(refreshDateIfChanged,60000);
 
 // 图片和录音放进 IndexedDB，避免占用 localStorage 的小容量配额。
@@ -450,8 +634,93 @@ let familyDraft=JSON.parse(JSON.stringify(data.tasks||{})),familyScheduleDirty=f
 function setScheduleStatus(text,dirty=false){const el=document.getElementById('scheduleSaveStatus');if(el){el.textContent=text;el.classList.toggle('dirty',dirty)}}
 function markFamilyScheduleDirty(){familyScheduleDirty=true;setScheduleStatus('有未保存修改',true)}
 function saveFamilySchedule(){data.tasks=JSON.parse(JSON.stringify(familyDraft));data.settings.weekTemplateApplied=true;save();familyScheduleDirty=false;setScheduleStatus('已保存',false);renderToday();renderWeek();renderFamilyEditor()}
-document.getElementById('saveSchedule').onclick=saveFamilySchedule;
-document.getElementById('applyWeeklyTemplate').onclick=()=>{if(familyScheduleDirty&&!confirm('当前还有未保存修改，要用模板替换吗？'))return;const hasExisting=Object.values(data.tasks||{}).some(list=>Array.isArray(list)&&list.length);if(hasExisting&&!confirm('已有一周安排，要用家庭模板替换吗？'))return;familyDraft=JSON.parse(JSON.stringify(weeklyTemplate));data.tasks=JSON.parse(JSON.stringify(familyDraft));data.settings.weekTemplateApplied=true;familyScheduleDirty=false;save();setScheduleStatus('模板已套用',false);renderFamilyEditor();renderToday();renderWeek()};
+/* ===== 家长端：上学一周 / 假期按天 两套编辑 ===== */
+let holidayDraft=JSON.parse(JSON.stringify(data.holiday||{})),holidayDirty=false;
+let schedTab=(data.settings.workbenchMode==='holiday')?'holiday':'school';
+let holidayDay=inHolidayRange(todayKey())?todayKey():holidayStart();
+function holidayDraftFor(key){if(!Array.isArray(holidayDraft[key]))holidayDraft[key]=[];return holidayDraft[key]}
+function markHolidayDirty(){holidayDirty=true;setScheduleStatus('有未保存修改',true)}
+function renderHolidayEditor(){
+  const host=document.getElementById('holidayScheduleEditor');if(!host)return;
+  if(!inHolidayRange(holidayDay))holidayDay=holidayStart();
+  const list=holidayDraftFor(holidayDay),d0=parseKey(holidayDay),chips=[];
+  const startKey=holidayStart(),endKey=holidayEnd(),spanDays=Math.round((parseKey(endKey)-parseKey(startKey))/86400000)+1;
+  for(let t=new Date(parseKey(startKey));keyOf(t)<=endKey;t.setDate(t.getDate()+1)){
+    const k=keyOf(t),n=(holidayDraft[k]||[]).length;
+    chips.push(`<button type="button" class="holiday-chip${k===holidayDay?' active':''}${n?' has':''}" data-hchip="${k}" aria-pressed="${k===holidayDay}"><b>${t.getDate()}</b><small>${cnDays[weekdayOf(t)]}</small></button>`);
+  }
+  const scored=list.filter(t=>t[3]!=='自由').length;
+  const rangeHtml=`<div class="holiday-range"><div class="holiday-range-row"><label>假期从 <input type="date" id="holidayStartInput" value="${startKey}" aria-label="假期开始日期"></label><label>到 <input type="date" id="holidayEndInput" value="${endKey}" aria-label="假期结束日期"></label><span class="holiday-span">共 ${spanDays} 天</span></div><div class="holiday-range-actions"><button type="button" class="mini-btn ghost" id="clearHolidayRange">清空这段时间</button><span class="holiday-range-hint">寒假、暑假每年时间不一样，改这里的起止就行；改完可用上面的「按天数套用示例」。</span></div></div>`;
+  host.innerHTML=rangeHtml+`<div class="holiday-day-strip" role="group" aria-label="选一天">${chips.join('')}</div>
+  <div class="holiday-day-head"><div><b>${d0.getMonth()+1}月${d0.getDate()}日 ${cnDays[weekdayOf(d0)]}</b><small>${list.length} 项${scored?' · 可计分 '+scored+' 项':''}</small></div><button type="button" class="mini-btn" id="addHolidayTask">＋ 加一项</button></div>
+  <div class="holiday-rows">${list.length?list.map((t,i)=>`<div class="holiday-row"><select data-hfield="period" data-hrow="${i}" aria-label="时段">${HOLIDAY_PERIODS.map(p=>`<option value="${p}"${(t[5]||'其他')===p?' selected':''}>${p}</option>`).join('')}</select><input type="text" data-hfield="title" data-hrow="${i}" value="${escapeAttr(t[2]||'')}" maxlength="30" placeholder="要做什么" aria-label="内容"><input type="time" data-hfield="time" data-hrow="${i}" value="${t[0]||''}" aria-label="时间，只有出门的课要填"><button type="button" class="hdel" data-hdel="${i}" aria-label="删除这一项">×</button></div>`).join(''):'<div class="schedule-empty">这一天还没有安排</div>'}</div>
+  <p class="holiday-tip">假期按日期排，一天一个样子。只有钢琴、昂立语文、舞蹈、昂立英语这类要出门的课才填时间；其他只写内容，顺序由孩子自己决定。</p>`;
+  host.querySelectorAll('[data-hchip]').forEach(b=>b.onclick=()=>{holidayDay=b.dataset.hchip;renderHolidayEditor()});
+  host.querySelectorAll('[data-hfield]').forEach(el=>{
+    const i=Number(el.dataset.hrow),f=el.dataset.hfield;
+    el.onchange=()=>{const row=holidayDraftFor(holidayDay)[i];if(!row)return;
+      if(f==='period')row[5]=el.value;else if(f==='time')row[0]=el.value;else row[2]=el.value;
+      markHolidayDirty();
+      if(f==='period'||f==='title')renderHolidayEditor();
+    };
+  });
+  host.querySelectorAll('[data-hdel]').forEach(b=>b.onclick=()=>{holidayDraftFor(holidayDay).splice(Number(b.dataset.hdel),1);markHolidayDirty();renderHolidayEditor()});
+  const startInput=document.getElementById('holidayStartInput'),endInput=document.getElementById('holidayEndInput');
+  // 只改一头时，另一头按原天数顺延：先把开始改到明年，结束也不会卡住
+  const shiftKey=(k,n)=>{const d=parseKey(k);d.setDate(d.getDate()+n);return keyOfBare(d)};
+  const applyRange=edited=>{
+    let a=startInput?startInput.value:'',b=endInput?endInput.value:'';
+    if(!isDateKey(a)||!isDateKey(b)){renderHolidayEditor();return}
+    if(b<a){
+      const keep=Math.max(1,Math.round((parseKey(holidayEnd())-parseKey(holidayStart()))/86400000)+1);
+      if(edited==='end')a=shiftKey(b,-(keep-1)); else b=shiftKey(a,keep-1);
+      if(!isDateKey(a)||!isDateKey(b)||b<a){toast('结束日期要晚于开始日期');renderHolidayEditor();return}
+    }
+    const days=Math.round((parseKey(b)-parseKey(a))/86400000)+1;
+    if(days>200){toast('一次最多 200 天，太长的话分两段排更清楚');renderHolidayEditor();return}
+    data.settings.holidayStart=a;data.settings.holidayEnd=b;save();
+    if(!inHolidayRange(holidayDay))holidayDay=a; // 原来选中的那天已经不在区间里
+    renderHolidayEditor();renderToday();renderWeek();
+    const filled=Object.keys(holidayDraft).some(k=>k>=a&&k<=b&&(holidayDraft[k]||[]).length);
+    toast(filled?`假期改成 ${a} 到 ${b}，共 ${days} 天`:`起止 ${a} → ${b}，这段时间还没有安排`);
+  };
+  if(startInput)startInput.onchange=()=>applyRange('start');
+  if(endInput)endInput.onchange=()=>applyRange('end');
+  const clearRange=document.getElementById('clearHolidayRange');
+  if(clearRange)clearRange.onclick=()=>{
+    if(!confirm('清空这段时间的全部安排吗？要保存后才生效。'))return;
+    const a=holidayStart(),b=holidayEnd();
+    Object.keys(holidayDraft).forEach(k=>{if(k>=a&&k<=b)delete holidayDraft[k]});
+    data.settings.holidayPlanSeeded=true;save();
+    markHolidayDirty();renderHolidayEditor();setScheduleStatus('已清空，记得保存',true);
+  };
+  const add=document.getElementById('addHolidayTask');
+  if(add)add.onclick=()=>{const rows=holidayDraftFor(holidayDay),last=rows[rows.length-1];rows.push(['','','新安排','',false,(last&&last[5])||'上午']);markHolidayDirty();renderHolidayEditor();const inputs=document.querySelectorAll('#holidayScheduleEditor [data-hfield="title"]');const tail=inputs[inputs.length-1];if(tail){tail.focus();tail.select()}};
+}
+function saveHolidaySchedule(){
+  // 只存真正有内容的日子：清空后不该留一堆空数组
+  const clean={};
+  Object.keys(holidayDraft).forEach(k=>{const list=holidayDraft[k];if(Array.isArray(list)&&list.length)clean[k]=JSON.parse(JSON.stringify(list))});
+  data.holiday=clean;data.settings.holidayPlanSeeded=true;save();
+  holidayDirty=false;setScheduleStatus('已保存',false);
+  renderToday();renderWeek();renderHolidayEditor();
+  toast('假期安排已保存');
+}
+function setSchedTab(tab){
+  schedTab=tab==='holiday'?'holiday':'school';
+  document.querySelectorAll('[data-sched]').forEach(b=>{const on=b.dataset.sched===schedTab;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))});
+  const school=document.getElementById('familyScheduleEditor'),hol=document.getElementById('holidayScheduleEditor');
+  if(school)school.classList.toggle('hidden',schedTab!=='school');
+  if(hol)hol.classList.toggle('hidden',schedTab!=='holiday');
+  const saveBtn=document.getElementById('saveSchedule'),tpl=document.getElementById('applyWeeklyTemplate'),hint=document.getElementById('schedHint');
+  if(saveBtn)saveBtn.textContent=schedTab==='holiday'?'保存假期安排':'保存本周安排';
+  if(tpl)tpl.textContent=schedTab==='holiday'?'按天数套用示例':'一键套用模板';
+  if(hint)hint.textContent=schedTab==='holiday'?'先设好假期起止，再按天排；只有出门的课才填时间。':'先套用一次固定模板，再按需要修改；内容只保存在当前设备。';
+  if(schedTab==='holiday')renderHolidayEditor();
+}
+document.querySelectorAll('[data-sched]').forEach(b=>b.onclick=()=>setSchedTab(b.dataset.sched));
+document.getElementById('saveSchedule').onclick=()=>{if(schedTab==='holiday')saveHolidaySchedule();else saveFamilySchedule()};
+document.getElementById('applyWeeklyTemplate').onclick=()=>{if(schedTab==='holiday'){if(!confirm('把示例计划按天数铺到当前假期区间吗？相同日期的内容会被覆盖。'))return;const plan=buildHolidayPlan();Object.keys(plan).forEach(k=>{holidayDraft[k]=plan[k]});holidayDirty=true;renderHolidayEditor();setScheduleStatus('已套用示例计划，记得保存',true);return}if(familyScheduleDirty&&!confirm('当前还有未保存修改，要用模板替换吗？'))return;const hasExisting=Object.values(data.tasks||{}).some(list=>Array.isArray(list)&&list.length);if(hasExisting&&!confirm('已有一周安排，要用家庭模板替换吗？'))return;familyDraft=JSON.parse(JSON.stringify(weeklyTemplate));data.tasks=JSON.parse(JSON.stringify(familyDraft));data.settings.weekTemplateApplied=true;familyScheduleDirty=false;save();setScheduleStatus('模板已套用',false);renderFamilyEditor();renderToday();renderWeek()};
 document.getElementById('wakeTime').value=data.settings.wakeTime||'07:00';document.getElementById('sleepTime').value=data.settings.sleepTime||'21:00';
 function updateRoutineDisplay(){document.getElementById('wakeDisplay').textContent=data.settings.wakeTime||'07:00';document.getElementById('sleepDisplay').textContent=data.settings.sleepTime||'21:00'}updateRoutineDisplay();
 document.getElementById('saveFamily').addEventListener('click',()=>{data.settings.wakeTime=document.getElementById('wakeTime').value;data.settings.sleepTime=document.getElementById('sleepTime').value;save();updateRoutineDisplay();toast('固定作息已保存')});
@@ -677,7 +946,8 @@ safeRun('parentGate',bindParentGate);
  * 规则：只加分不扣分；每笔按「日期 + 位置 + 标题」去重；当天可撤，跨天锁定；
  * 日上限 12 分硬封顶；兑换需家长密码；不做随机奖励。
  */
-const POINTS_DAY_CAP = 12, POINTS_BONUS = 3, POINTS_OWN_CAP = 2;
+const POINTS_DAY_CAP = 12, POINTS_DAY_CAP_HOLIDAY = 16, POINTS_OWN_CAP = 2;
+const pointsDayCap = () => isHolidayMode() ? POINTS_DAY_CAP_HOLIDAY : POINTS_DAY_CAP;
 const DEFAULT_PRIZES = [
   { id: 'play30', icon: '⏳', name: '周末多玩 30 分钟', cost: 30, note: '周末任选一天，说一声就行' },
   { id: 'dinner', icon: '🍜', name: '晚餐我说了算', cost: 60, note: '点一次外卖，或选今晚吃什么' },
@@ -699,8 +969,7 @@ const POINT_RULES = [
   ['课外班：鼓 / 舞蹈 / 昂立', 2],
   ['生活自理：书包、桌面', 1],
   ['自己加的小事', 1, '每天最多 2 分'],
-  ['英语听力 / 绘本 / 单词', 1, '每项每天一次'],
-  ['一天全部做完', 3, '额外奖励']
+  ['英语听力 / 绘本 / 单词', 1, '每项每天一次']
 ];
 
 function pointsStore() {
@@ -715,10 +984,13 @@ const pointsSpent = () => pointsStore().spent.reduce((n, x) => n + (Number(x.cos
 const pointsBalance = () => Math.max(0, pointsEarned() - pointsSpent());
 const pointsWeek = () => { const keys = weekKeys(); return pointsStore().ledger.filter(x => keys.includes(x.date)).reduce((n, x) => n + (Number(x.pts) || 0), 0); };
 
-const taskPointId=(key,task)=>`t|${key}|${task[0]||''}|${task[2]||''}`;
-function pointsForTask(task) {
+const taskPointId=(key,task)=>`t|${key}|${task[0]||''}|${task[2]||''}${task[5]?`|${task[5]}`:''}`;
+function pointsForTask(task, holiday) {
   const title = task[2] || '', tag = task[3] || '';
+  if (tag === '自由') return 0;
   if (/到家|吃饭|晚饭|晚餐/.test(title) || tag === '家庭') return 0;
+  // 假期按「完成一项 = 1 分」算：假期一天的任务本来就多，按科目加权几项就顶到上限
+  if (holiday) return 1;
   if (/奥数|数学/.test(title)) return 3;
   if (/学校|作业|语文|英语|昂立|绘本|单词/.test(title)) return 2;
   if (/舞蹈|架子鼓|活动|才艺|泉灵/.test(title)) return 2;
@@ -731,7 +1003,7 @@ function awardPoints(id, label, pts, kind) {
   if (!id || !pts) return 0;
   const P = pointsStore(), date = todayKey();
   if (P.ledger.some(x => x.id === id)) return 0;
-  let give = Math.min(pts, Math.max(0, POINTS_DAY_CAP - pointsOn(date)));
+  let give = Math.min(pts, Math.max(0, pointsDayCap() - pointsOn(date)));
   if (kind === 'own') {
     const own = P.ledger.filter(x => x.date === date && x.kind === 'own').reduce((n, x) => n + (Number(x.pts) || 0), 0);
     give = Math.min(give, Math.max(0, POINTS_OWN_CAP - own));
@@ -751,12 +1023,12 @@ const hasPointId = id => pointsStore().ledger.some(x => x.id === id);
 
 function syncTaskPoints(key, task) {
   const id = taskPointId(key, task), msgs = [];
-  const pts = pointsForTask(task);
+  const pts = pointsForTask(task, isHolidayMode());
   if (task[4] && pts > 0) {
     const kind = task[3] === '自己的事' ? 'own' : 'task';
     const got = awardPoints(id, task[2] || '一件小事', pts, kind);
     if (got > 0) msgs.push(`+${got} 分 · ${task[2] || '一件小事'}`);
-    else if (!hasPointId(id)) msgs.push(kind === 'own' ? '自己加的小事今天已经加满分了' : `今天的分攒满了（${POINTS_DAY_CAP} 分）`);
+    else if (!hasPointId(id)) msgs.push(kind === 'own' ? '自己加的小事今天已经加满分了' : `今天的分攒满了（${pointsDayCap()} 分）`);
     renderPointsBadge(); bumpPill();
   } else if (!task[4] || pts === 0) {
     const back = revokePoints(id);
@@ -764,20 +1036,18 @@ function syncTaskPoints(key, task) {
     else if (back > 0) msgs.push(`退回 ${back} 分`);
     renderPointsBadge();
   }
-  const bonus = syncDayBonus(key);
-  if (bonus > 0) msgs.push(`全部做完，再 +${bonus} 分`);
+  // 全部做完不再额外加分（家长 2026-12-14 定）；只把旧版本当天已经加上的那笔收回来
+  const bonusBack = clearDayBonus(key);
+  if (bonusBack > 0) msgs.push(`全部做完不再额外加分，退回 ${bonusBack} 分`);
+  renderPointsBadge(); // 撤回或加分都可能改动余额，收尾统一再刷一次
   if (msgs.length) { toast(msgs.join(' · ')); bumpPill(); }
   renderPointsLive();
   return msgs.join(' · ');
 }
-function syncDayBonus(key) {
-  const list = Array.isArray(data.days[key]) ? data.days[key] : tasksFor(key);
-  const scoreTasks = list.filter(t => pointsForTask(t) > 0);
-  const allDone = scoreTasks.length > 0 && scoreTasks.every(t => t[4]);
-  const id = `bonus|${key}`;
-  if (allDone) return awardPoints(id, '今天全部做完', POINTS_BONUS, 'bonus');
-  revokePoints(id);
-  return 0;
+// 全部做完不再额外加分：只负责把旧版本当天已经加上的那笔收回，不新增
+function clearDayBonus(key) {
+  const back = revokePoints(`bonus|${key}`); // 跨天返回 -1，历史记录不动
+  return back > 0 ? back : 0;
 }
 // 课外作业按「整块全部勾完 +2」计分：条目多少不影响分值，避免按数量刷分
 function syncHomeworkPoints(typeIndex) {
@@ -880,7 +1150,12 @@ function renderPoints() {
   }
 
   const rules = document.getElementById('ruleGrid');
-  if (rules) rules.innerHTML = POINT_RULES.map(r => `<span class="rule-chip">${r[0]}<b>+${r[1]}</b>${r[2] ? `<em>${r[2]}</em>` : ''}</span>`).join('');
+  if (rules) {
+    const list = isHolidayMode() ? [['假期：完成一项', 1, `每天最多 ${POINTS_DAY_CAP_HOLIDAY} 分`], ...POINT_RULES] : POINT_RULES;
+    rules.innerHTML = list.map(r => `<span class="rule-chip">${r[0]}<b>+${r[1]}</b>${r[2] ? `<em>${r[2]}</em>` : ''}</span>`).join('');
+  }
+  const capEl = document.getElementById('ptsTodayCap');
+  if (capEl) capEl.textContent = `今天 / ${pointsDayCap()}`;
 
 }
 
@@ -1062,14 +1337,14 @@ function drawBlindBox() {
 }
 // 已经勾掉的今天任务也算进来，打开就有数
 function backfillTodayPoints() {
-  const key = todayKey(), list = tasksFor(key);
+  const key = todayKey(), holiday = isHolidayMode(), list = tasksForMode(key);
   list.forEach((t, i) => {
-    const id = taskPointId(key, t), pts = pointsForTask(t);
+    const id = taskPointId(key, t), pts = pointsForTask(t, holiday);
     if (!t[4] || pts <= 0) { revokePoints(id); return; }
     awardPoints(id, t[2] || '一件小事', pts, t[3] === '自己的事' ? 'own' : 'task');
   });
-  const scoreTasks = list.filter(t => pointsForTask(t) > 0);
-  if (scoreTasks.length && scoreTasks.every(t => t[4])) awardPoints(`bonus|${key}`, '今天全部做完', POINTS_BONUS, 'bonus');
+  // 旧版本会给「今天全部做完」加 3 分，规则已取消，开页时把当天残留的那笔收回
+  revokePoints(`bonus|${key}`);
   save();
 }
 // 错题反思：一天只记一次，避免靠数量刷分
@@ -1147,7 +1422,7 @@ function awardEnglishPoints(i, withToast) {
   const got = awardPoints(`en|${key}|${i}`, name, 1, 'task');
   const times = englishWeekCount(i);
   if (withToast) {
-    const tail = got > 0 ? `+${got} 分` : (hasPointId(`en|${key}|${i}`) ? '这项今天的分已经记过了' : `今天的分攒满了（${POINTS_DAY_CAP} 分）`);
+    const tail = got > 0 ? `+${got} 分` : (hasPointId(`en|${key}|${i}`) ? '这项今天的分已经记过了' : `今天的分攒满了（${pointsDayCap()} 分）`);
     toast(`已记下：${name}，本周第 ${times} 次 · ${tail}`);
   }
   renderPointsBadge();
@@ -1181,3 +1456,5 @@ function initPoints() {
   }, '输入密码后清空积分');
 }
 safeRun('points', initPoints);
+// 家长端两套安排的初始化要放在最后：它依赖前面声明的草稿变量
+safeRun('schedTab',()=>setSchedTab(schedTab));
